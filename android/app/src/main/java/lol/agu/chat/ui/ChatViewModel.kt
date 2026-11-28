@@ -59,6 +59,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** Keep the chats connected while the app is in the background (a foreground service with a notification). */
     var stayConnected by mutableStateOf(Prefs.stayConnected(app))
         private set
+    /** The not-connected bar over the chats is folded to one line (kept on the phone). */
+    var statusFolded by mutableStateOf(Prefs.statusFolded(app))
+        private set
+    fun foldStatus(on: Boolean) { statusFolded = on; Prefs.setStatusFolded(getApplication(), on) }
+    /** Tabs whose not-connected bar was closed, with what it said then: it comes back when that changes. */
+    val statusClosed = mutableStateMapOf<String, String>()
     /** The screen should ask for the notification permission now (the first chat was just opened). */
     var askNotifications by mutableStateOf(false)
         private set

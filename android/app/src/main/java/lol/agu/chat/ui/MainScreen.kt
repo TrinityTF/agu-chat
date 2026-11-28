@@ -197,7 +197,8 @@ private fun Chats(vm: ChatViewModel, onAccounts: () -> Unit, onSettings: () -> U
                 searching = !searching
                 if (!searching) { current?.let { t -> queries[t.id] = ""; vm.search(t.id, "") }; query = "" }
             },
-            showSplit = tabs.size > 1, split = splitTabs.isNotEmpty(),
+            // the split button is off on the phone for now (a split already open still has its ×)
+            showSplit = false, split = splitTabs.isNotEmpty(),
             onSplit = {
                 if (splitTabs.isNotEmpty()) vm.clearSplit()
                 else {
@@ -257,7 +258,7 @@ private fun Chats(vm: ChatViewModel, onAccounts: () -> Unit, onSettings: () -> U
             val splitPane: @Composable (Tab, Modifier) -> Unit = { st, m ->
                 Column(m) {
                     Row(Modifier.fillMaxWidth().height(32.dp).background(AguColors.Surface).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        for (p in st.channels.map { it.platform }.distinct()) PlatformLogo(p, 12.dp, Modifier.padding(end = 4.dp))
+                        for ((p, on) in tabMarks(vm, st)) PlatformLogo(p, 12.dp, Modifier.padding(end = 4.dp), tint = if (on) platformColor(p) else AguColors.Faint)
                         Text(st.title(full = true), color = AguColors.Muted, fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f))
                         Box(Modifier.size(32.dp).clip(CircleShape).clickable { vm.removeSplit(st.id) }, contentAlignment = Alignment.Center) {
                             Text("×", color = AguColors.Text, fontSize = 20.sp)
@@ -319,7 +320,7 @@ private fun Chats(vm: ChatViewModel, onAccounts: () -> Unit, onSettings: () -> U
                 val at = tabs.indexOfFirst { it.id == tab.id }
                 if (at > 0) SheetItem("Move left") { vm.moveTab(tab, -1); tabMenu = null }
                 if (at in 0 until tabs.lastIndex) SheetItem("Move right") { vm.moveTab(tab, 1); tabMenu = null }
-                if (tabs.size > 1 && tab.id !in vm.splitIds && vm.splitIds.size < MAX_SPLIT) SheetItem("Open in split") {
+                if (SPLIT_ON_PHONE && tabs.size > 1 && tab.id !in vm.splitIds && vm.splitIds.size < MAX_SPLIT) SheetItem("Open in split") {
                     vm.addSplit(tab.id)
                     if (tab.id == current?.id) { val at = tabs.indexOfFirst { it.id == tab.id }; val to = if (at + 1 < tabs.size) at + 1 else at - 1; if (to >= 0) scope.launch { pager.animateScrollToPage(to) } }
                     tabMenu = null
@@ -525,6 +526,9 @@ private fun SearchBar(query: String, onQuery: (String) -> Unit, onClose: () -> U
     }
 }
 
+/** Splits are off on the phone for now: no button and no "Open in split". */
+private const val SPLIT_ON_PHONE = false
+
 private val MentionBell = Color(0xFFEF4444)
 private val LiveGreen = Color(0xFF22C55E)
 
@@ -548,7 +552,22 @@ private fun TabStrip(
     val spans = remember { HashMap<String, Pair<Float, Float>>() }
     var dragId by remember { mutableStateOf<String?>(null) }
     var dragTo by remember { mutableStateOf(0f) }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp)) {
+    val scroll = rememberScrollState()
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    // the tab you pick comes into view
+    val selId = tabs.getOrNull(selected)?.id
+    LaunchedEffect(selId, tabs.size) {
+        delay(50)
+        val (l, w) = spans[selId ?: return@LaunchedEffect] ?: return@LaunchedEffect
+        val view = scroll.viewportSize.toFloat()
+        val pad = 6.dp.value * density
+        if (l - pad < scroll.value) scroll.animateScrollTo((l - pad).toInt().coerceAtLeast(0))
+        else if (l + w + pad > scroll.value + view) scroll.animateScrollTo((l + w + pad - view).toInt())
+    }
+    val overflow = scroll.maxValue in 1 until Int.MAX_VALUE
+    var allOpen by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.weight(1f, fill = false).horizontalScroll(scroll).padding(start = 6.dp)) {
         tabs.forEachIndexed { i, tab ->
             val sel = i == selected
             val live = tab.sks.any { vm.conns[it]?.live == true }
@@ -610,10 +629,49 @@ private fun TabStrip(
                         )
                     }
                     if (tab.whisperOnly) MailIcon(13, modifier = Modifier.padding(end = 3.dp))
-                    else for (p in tab.channels.map { it.platform }.distinct()) PlatformLogo(p, 11.dp, Modifier.padding(end = 3.dp))
+                    else for ((p, on) in tabMarks(vm, tab)) PlatformLogo(p, 11.dp, Modifier.padding(end = 3.dp), tint = if (on) platformColor(p) else AguColors.Faint)
                     Text(
                         tab.title(), color = if (sel) AguColors.Text else AguColors.Muted, fontSize = 14.sp,
                         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+            }
+        }
+    }
+        // more tabs than fit: the arrow at the right edge lists them all (a dot when one you can't see has news)
+        if (overflow) Box {
+            val hidden = tabs.withIndex().filter { (i, t) ->
+                val (l, w) = spans[t.id] ?: return@filter false
+                i != selected && (l < scroll.value || l + w > scroll.value + scroll.viewportSize)
+            }
+            val mark = hidden.mapNotNull { (i, t) -> tabDot(i == selected, vm.unread[t.id], t.sks.any { vm.conns[it]?.live == true }) }.maxByOrNull { it.ordinal }
+            Box(Modifier.size(40.dp, 42.dp).clip(CircleShape).clickable { allOpen = true }, contentAlignment = Alignment.Center) {
+                Chevron(up = allOpen, color = AguColors.Text, sizeDp = 20)
+                if (mark != null) Box(
+                    Modifier.align(Alignment.TopEnd).padding(top = 9.dp, end = 8.dp).size(7.dp).clip(CircleShape)
+                        .background(when (mark) { Dot.Highlight -> MentionBell; Dot.Live -> LiveGreen; Dot.Message -> AguColors.Muted }),
+                )
+            }
+            DropdownMenu(expanded = allOpen, onDismissRequest = { allOpen = false }, containerColor = AguColors.Surface) {
+                tabs.forEachIndexed { i, tab ->
+                    val sel = i == selected
+                    val dot = tabDot(sel, vm.unread[tab.id], tab.sks.any { vm.conns[it]?.live == true })
+                    DropdownMenuItem(
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (tab.whisperOnly) MailIcon(13, modifier = Modifier.padding(end = 3.dp))
+                                else for ((p, on) in tabMarks(vm, tab)) PlatformLogo(p, 12.dp, Modifier.padding(end = 4.dp), tint = if (on) platformColor(p) else AguColors.Faint)
+                                Text(
+                                    tab.title(full = true), color = if (sel) AguColors.Text else AguColors.Muted, fontSize = 15.sp, maxLines = 1,
+                                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(start = 4.dp).weight(1f, fill = false),
+                                )
+                                if (dot != null) Box(
+                                    Modifier.padding(start = 8.dp).size(8.dp).clip(CircleShape)
+                                        .background(when (dot) { Dot.Highlight -> MentionBell; Dot.Live -> LiveGreen; Dot.Message -> AguColors.Muted }),
+                                )
+                            }
+                        },
+                        onClick = { allOpen = false; onSelect(i) },
                     )
                 }
             }
@@ -623,6 +681,65 @@ private fun TabStrip(
         }
     }
 }
+
+/**
+ * The channels of a tab that are not connected, over its chat. A tap (or the arrow) folds it to one line and back,
+ * for every tab, and stays that way; × closes it for this tab until what it says changes.
+ */
+@Composable
+private fun StatusBar(vm: ChatViewModel, tab: Tab, lines: List<Pair<String, String?>>) {
+    if (lines.isEmpty()) return
+    val said = lines.joinToString(" | ") { it.first }
+    if (vm.statusClosed[tab.id] == said) return
+    val folded = vm.statusFolded
+    Row(
+        Modifier.fillMaxWidth().background(AguColors.Surface).clickable { vm.foldStatus(!folded) }.padding(start = 14.dp),
+        verticalAlignment = if (folded) Alignment.CenterVertically else Alignment.Top,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            if (folded) Text(foldedStatus(lines), color = AguColors.Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            else for ((label, detail) in lines) {
+                Text(label, color = AguColors.Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                // a detail that repeats the state ("Connecting…" twice, "Offline" then "Not live") says nothing new
+                val d = detail?.trim().orEmpty()
+                val state = label.substringAfter(": ")
+                if (d.isNotEmpty() && !d.equals(state, true) && !(state == "Offline" && d.equals("Not live", true))) Text(d, color = AguColors.Muted, fontSize = 12.sp)
+            }
+        }
+        Box(Modifier.size(36.dp).clip(CircleShape).clickable { vm.foldStatus(!folded) }, contentAlignment = Alignment.Center) {
+            Chevron(up = !folded, color = AguColors.Muted, sizeDp = 16)
+        }
+        Box(Modifier.size(36.dp).clip(CircleShape).clickable { vm.statusClosed[tab.id] = said }, contentAlignment = Alignment.Center) {
+            Text("×", color = AguColors.Muted, fontSize = 20.sp)
+        }
+    }
+}
+
+/** A small chevron, pointing down or [up]. */
+@Composable
+private fun Chevron(up: Boolean, color: Color, sizeDp: Int) {
+    Canvas(Modifier.size(sizeDp.dp)) {
+        val w = size.width
+        val (y1, y2) = if (up) w * 0.64f to w * 0.36f else w * 0.36f to w * 0.64f
+        val p = Path().apply { moveTo(w * 0.22f, y1); lineTo(w * 0.5f, y2); lineTo(w * 0.78f, y1) }
+        drawPath(p, color, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.12f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+    }
+}
+
+/** The bar on one line: "Offline: YouTube, Rumble, X", grouped by what each channel says. */
+private fun foldedStatus(lines: List<Pair<String, String?>>): String {
+    val groups = LinkedHashMap<String, MutableList<String>>()
+    for ((label, _) in lines) {
+        val at = label.indexOf(": ")
+        if (at < 0) return lines.joinToString(" · ") { it.first }
+        groups.getOrPut(label.substring(at + 2)) { mutableListOf() } += label.substring(0, at)
+    }
+    return groups.entries.joinToString(" · ") { (state, who) -> "$state: ${who.joinToString(", ")}" }
+}
+
+/** A tab's platforms with whether each is connected: in colour only when every channel of that platform is (the desktop's rule). */
+private fun tabMarks(vm: ChatViewModel, tab: Tab): List<Pair<String, Boolean>> =
+    tab.channels.filter { !it.isWhisper() }.groupBy { it.platform }.map { (p, chs) -> p to chs.all { vm.conns[it.sk()]?.state == "open" } }
 
 @Composable
 private fun ChatList(vm: ChatViewModel, tab: Tab, jump: Jump?, onLongPress: (Row) -> Unit, searching: Boolean = false, onReplyNotice: ((Row) -> Unit)? = null) {
@@ -696,14 +813,7 @@ private fun ChatList(vm: ChatViewModel, tab: Tab, jump: Jump?, onLongPress: (Row
             }
             Triple(if (merged) "${if (ch.isWhisper()) "Whisper" else platformLabel(ch.platform)}: $label" else label, conn.detail, ch.sk())
         }
-        if (lines.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().background(AguColors.Surface).padding(horizontal = 14.dp, vertical = 6.dp)) {
-                for ((label, detail, _) in lines) {
-                    Text(label, color = AguColors.Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    if (!detail.isNullOrBlank()) Text(detail, color = AguColors.Muted, fontSize = 12.sp)
-                }
-            }
-        }
+        StatusBar(vm, tab, lines.map { (label, detail, _) -> label to detail })
     Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(Modifier.fillMaxSize(), state) {
             items(rows, key = { it.key }) { row ->

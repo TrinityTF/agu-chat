@@ -13,4 +13,8 @@ object Prefs {
     /** The notification permission was asked for once: the phone only asks twice, so the app does not keep trying. */
     fun askedNotifications(c: Context): Boolean = runCatching { p(c).getBoolean("asked_notifications", false) }.getOrDefault(false)
     fun setAskedNotifications(c: Context) { runCatching { p(c).edit().putBoolean("asked_notifications", true).apply() } }
+
+    /** The bar over a chat that lists its channels that are not connected is folded to one line. */
+    fun statusFolded(c: Context): Boolean = runCatching { p(c).getBoolean("status_folded", false) }.getOrDefault(false)
+    fun setStatusFolded(c: Context, on: Boolean) { runCatching { p(c).edit().putBoolean("status_folded", on).apply() } }
 }

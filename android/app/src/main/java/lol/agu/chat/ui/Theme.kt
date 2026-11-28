@@ -13,6 +13,8 @@ object AguColors {
     val Surface2 = Color(0xFF1F1F23)
     val Text = Color(0xFFEFEFF1)
     val Muted = Color(0xFFADADB8)
+    /** A platform logo whose chat is not connected (the desktop's FAINT). */
+    val Faint = Color(0xFF71717A)
     val Accent = Color(0xFFD946EF)
     val Purple = Color(0xFFA855F7)
     val Indigo = Color(0xFF6366F1)
