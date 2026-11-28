@@ -206,7 +206,7 @@ pub fn video_from_json(body: &Value, embed_id: &str) -> Result<Resolved, String>
 }
 
 /// What a user sees when Rumble's bot check answers a channel page (it does, to every app).
-pub const CHANNEL_BLOCKED: &str = "Rumble blocks channel lookups from apps right now — paste the live video link instead";
+pub const CHANNEL_BLOCKED: &str = "Rumble doesn't let apps check whether a channel is live. Add the stream's video link (rumble.com/v...) to read its chat.";
 
 static JSON_SCRIPT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?s)<script type="application/json">(.*?)</script>"#).unwrap());
 

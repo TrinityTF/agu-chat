@@ -555,6 +555,9 @@ fn conn_frame(st: &St, connected: bool) -> Value {
     } else if live && st.stream_state == Stream::Open {
         // the chat itself is connected; a failed status lookup beside it changes nothing the user sees
         ("open", "Live".into())
+    } else if js_string(&s["error"]) == vendor::rumble::CHANNEL_BLOCKED {
+        // Rumble answers every channel page with its bot check: whether the channel is live is unknown, not "no"
+        ("unavailable", vendor::rumble::CHANNEL_BLOCKED.to_string())
     } else if truthy(&s["error"]) && st.chat_disabled {
         ("unavailable", js_string(&s["error"]))
     } else if truthy(&s["error"]) && st.resolve_failures >= 3 {
@@ -579,7 +582,8 @@ fn conn_frame(st: &St, connected: bool) -> Value {
         if !connected {
             f["loggedOut"] = json!(true);
         }
-        f["readOnlyReason"] = json!(if !connected { "Connect your Rumble account to chat.".to_string() } else if st.chat_disabled { js_str_or_empty(s.get("error")) } else { "Not live".to_string() });
+        let blocked = js_string(&s["error"]) == vendor::rumble::CHANNEL_BLOCKED;
+        f["readOnlyReason"] = json!(if !connected { "Connect your Rumble account to chat.".to_string() } else if st.chat_disabled { js_str_or_empty(s.get("error")) } else if blocked { "Can't tell if this channel is live: add the stream's video link".to_string() } else { "Not live".to_string() });
     }
     f
 }
@@ -767,8 +771,9 @@ impl RumbleSource_ {
                         st.resolved_once = true;
                         (st.resolve_failures, ())
                     };
-                    // Surface only once it has persisted, so one bad fetch doesn't flash an error at the user.
-                    if failures >= 3 {
+                    // Surface only once it has persisted, so one bad fetch doesn't flash an error at the user. Rumble's
+                    // bot check on channel pages is not a blip: say so at once instead of "Not live" meanwhile.
+                    if failures >= 3 || msg == vendor::rumble::CHANNEL_BLOCKED {
                         self.set_status(vec![("error", json!(msg))]);
                     } else {
                         self.publish_conn();
