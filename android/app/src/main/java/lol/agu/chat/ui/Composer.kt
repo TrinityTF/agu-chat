@@ -119,7 +119,7 @@ fun Composer(
                 )
             }
         }
-        if (writable) Strip(suggestions, onPick, showRecent = hasHistory && value.text.isEmpty() && suggestions == null, onRecent = onHistory)
+        if (writable) Strip(suggestions, onPick, showRecent = false, onRecent = onHistory) // the "Recent" chip is off (the emote picker still lists recent messages)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.Bottom,

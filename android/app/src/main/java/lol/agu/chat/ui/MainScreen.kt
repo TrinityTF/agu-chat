@@ -249,7 +249,6 @@ private fun Chats(vm: ChatViewModel, onAccounts: () -> Unit, onSettings: () -> U
                         ChatList(
                             vm, tab, jump?.takeIf { it.vk == tab.id }, onLongPress = { menuRow = it },
                             searching = searching && tab.id == current?.id && query.isNotBlank(),
-                            onReplyNotice = { r -> r.user?.let { u -> (u.name ?: u.login)?.let { n -> mention = n } } },
                         )
                     }
                 }
@@ -732,7 +731,7 @@ private fun foldedStatus(lines: List<Pair<String, String?>>): String {
     for ((label, _) in lines) {
         val at = label.indexOf(": ")
         if (at < 0) return lines.joinToString(" · ") { it.first }
-        groups.getOrPut(label.substring(at + 2)) { mutableListOf() } += label.substring(0, at)
+        groups.getOrPut(label.substring(at + 2).removeSuffix("…")) { mutableListOf() } += label.substring(0, at)
     }
     return groups.entries.joinToString(" · ") { (state, who) -> "$state: ${who.joinToString(", ")}" }
 }

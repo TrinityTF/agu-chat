@@ -2369,6 +2369,25 @@ impl ChatPane {
     fn open_card(&mut self, sk: String, user: CardUser, cx: &mut Context<Self>) {
         let Some(st) = self.store.source(&sk) else { return };
         let platform = st.source.platform;
+        // Kick / Rumble: what the account may do is asked again when a card opens. The lookup made when the channel
+        // opened may have run before the login finished or while the platform didn't answer, and the mod buttons
+        // would then stay away until the app restarted.
+        if matches!(platform, Platform::Kick | Platform::Rumble) && !self.co_caps.get(&sk).map(|c| c.can_moderate).unwrap_or(false) {
+            let (bridge, s2, sk2) = (self.bridge.clone(), st.source.clone(), sk.clone());
+            cx.spawn(async move |this, cx| {
+                let caps = fetch_co_caps(&bridge, &s2).await;
+                let _ = this.update(cx, |p, cx| {
+                    if p.co_caps.get(&sk2) != Some(&caps) {
+                        p.co_caps.insert(sk2, caps);
+                        p.gen += 1;
+                        p.invalidate_all();
+                        cx.emit(PaneEvent::Status);
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
         let id = format!("{sk}|{}", if user.id.is_empty() { user.name.to_lowercase() } else { user.id.clone() });
         // windows the user closed are gone
         let live: std::collections::HashSet<_> = cx.windows().into_iter().map(|w| w.window_id()).collect();

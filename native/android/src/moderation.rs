@@ -294,6 +294,29 @@ impl Session {
         let platform = source.platform;
         let whisper = platform == Platform::Twitch && whisper::login_of(&source.channel).is_some();
 
+        // Kick / Rumble: what the account may do is asked again when a card opens. It was looked up when the channel
+        // opened, and that first lookup may have run before the login finished or while the platform didn't answer;
+        // the mod buttons would then stay away until the app restarted.
+        if matches!(platform, Platform::Kick | Platform::Rumble) {
+            let fresh = { self.inner.st.lock().unwrap().src.get(&sk).map(|d| !d.dev_caps && !d.co.can_moderate).unwrap_or(true) };
+            if fresh {
+                let co = fetch_co_caps(&self.inner.bridge, &source).await;
+                let changed = {
+                    let mut st = self.inner.st.lock().unwrap();
+                    match st.src.get_mut(&sk) {
+                        Some(d) if d.co != co => {
+                            d.co = co;
+                            true
+                        }
+                        _ => false,
+                    }
+                };
+                if changed {
+                    self.caps_changed(&sk);
+                }
+            }
+        }
+
         // what the app already knows
         struct Known {
             caps: ModCaps,
