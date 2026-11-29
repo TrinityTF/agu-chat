@@ -29,7 +29,7 @@
 //! small script that keeps the page's media elements muted (twitch.tv and youtube.com autoplay).
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use gpui::{
@@ -60,6 +60,8 @@ pub struct Spec {
 
 const WIDTH: f32 = 520.;
 const HEIGHT: f32 = 760.;
+/// The width of a page the user browses (Find stream).
+const WIDE: f32 = 1000.;
 
 const MUTE_JS: &str = "(function(){function m(){document.querySelectorAll('video,audio').forEach(function(e){if(!e.muted){e.muted=true;}});}setInterval(m,250);})();";
 
@@ -77,7 +79,11 @@ pub struct Host {
     window: AnyWindowHandle,
     webview: Rc<RefCell<Option<WebView>>>,
     gone: Rc<Cell<bool>>,
+    caught: Caught,
 }
+
+/// The first address `open_at`'s `catch` took (instead of the page going there).
+type Caught = Arc<Mutex<Option<String>>>;
 
 /// macOS major version (11, 12, ... 26), 0 when it cannot be read.
 fn macos_major() -> u32 {
@@ -127,15 +133,26 @@ fn domain_matches(domain: &str, host: &str) -> bool {
     !d.is_empty() && (host == d || host.ends_with(&format!(".{d}")))
 }
 
-fn build_webview(window: &Window, spec: &Spec) -> Result<WebView, String> {
+/// Keep `url` when `catch` wants it; true when it does.
+fn take(caught: &Caught, catch: fn(&str) -> bool, url: &str) -> bool {
+    let hit = catch(url);
+    if hit {
+        *caught.lock().unwrap() = Some(url.to_string());
+    }
+    hit
+}
+
+fn build_webview(window: &Window, spec: &Spec, url: &str, catch: fn(&str) -> bool, caught: &Caught) -> Result<WebView, String> {
     let s = window.viewport_size();
     let hosts = spec.popup_hosts;
+    let (nav, popup) = (caught.clone(), caught.clone());
     let mut b = WebViewBuilder::new()
-        .with_url(spec.url)
+        .with_url(url)
         .with_bounds(logical_rect(f32::from(s.width), f32::from(s.height)))
         .with_focused(true)
         .with_accept_first_mouse(true)
-        .with_new_window_req_handler(move |url, _| if popup_allowed(&url, hosts) { wry::NewWindowResponse::Allow } else { wry::NewWindowResponse::Deny });
+        .with_navigation_handler(move |url| !take(&nav, catch, &url))
+        .with_new_window_req_handler(move |url, _| if !take(&popup, catch, &url) && popup_allowed(&url, hosts) { wry::NewWindowResponse::Allow } else { wry::NewWindowResponse::Deny });
     b = match spec.store {
         Store::Persistent(id) if persistent_store_available() => b.with_data_store_identifier(id),
         _ => b.with_incognito(true),
@@ -158,9 +175,20 @@ type GoneCb = Rc<RefCell<Option<Box<dyn FnOnce(&mut App)>>>>;
 impl Host {
     /// Open the window. `on_gone` runs once when the window is gone for any reason (not when this returns `Err`).
     pub fn open(cx: &mut App, spec: &Spec, on_gone: impl FnOnce(&mut App) + 'static) -> Result<Host, String> {
+        Self::open_at(cx, spec, None, |_| false, on_gone)
+    }
+
+    /// `open` on another page than the spec's (`(url, window title)`, also a wider window). An address `catch` is true
+    /// for is not gone to but kept for `caught`.
+    pub fn open_at(cx: &mut App, spec: &Spec, at: Option<(&str, String)>, catch: fn(&str) -> bool, on_gone: impl FnOnce(&mut App) + 'static) -> Result<Host, String> {
+        let (url, title, width) = match at {
+            Some((u, t)) => (u.to_string(), t, WIDE),
+            None => (spec.url.to_string(), spec.title.to_string(), WIDTH),
+        };
+        let caught: Caught = Default::default();
         let opts = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx))),
-            titlebar: Some(TitlebarOptions { title: Some(spec.title.into()), appears_transparent: false, traffic_light_position: None }),
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(width), px(HEIGHT)), cx))),
+            titlebar: Some(TitlebarOptions { title: Some(title.into()), appears_transparent: false, traffic_light_position: None }),
             focus: !spec.hidden,
             show: !spec.hidden,
             kind: WindowKind::Normal,
@@ -175,7 +203,7 @@ impl Host {
         let mut build_err: Option<String> = None;
         let handle = cx
             .open_window(opts, |window, cx| {
-                match build_webview(window, spec) {
+                match build_webview(window, spec, &url, catch, &caught) {
                     Ok(wv) => *cell.borrow_mut() = Some(wv),
                     Err(e) => build_err = Some(e),
                 }
@@ -203,7 +231,7 @@ impl Host {
             let _ = handle.update(cx, |_, window, _| window.remove_window());
             return Err(e);
         }
-        Ok(Host { window: handle.into(), webview: cell, gone })
+        Ok(Host { window: handle.into(), webview: cell, gone, caught })
     }
 
     pub fn is_gone(&self) -> bool {
@@ -228,6 +256,11 @@ impl Host {
                 .map(|c| (c.name().to_string(), c.value().to_string()))
                 .collect(),
         )
+    }
+
+    /// The address `open_at`'s `catch` took, once.
+    pub fn caught(&self) -> Option<String> {
+        self.caught.lock().unwrap().take()
     }
 
     /// The address the page is on now.

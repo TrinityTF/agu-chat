@@ -24,6 +24,8 @@ pub mod twitch_login;
 #[cfg(windows)]
 pub mod rumble_login;
 #[cfg(windows)]
+pub mod rumble_find;
+#[cfg(windows)]
 pub mod x_login;
 #[cfg(windows)]
 pub mod youtube_login;
@@ -35,6 +37,9 @@ pub mod twitch_login;
 #[cfg(target_os = "macos")]
 #[path = "rumble_login_mac.rs"]
 pub mod rumble_login;
+#[cfg(target_os = "macos")]
+#[path = "rumble_find_mac.rs"]
+pub mod rumble_find;
 #[cfg(target_os = "macos")]
 #[path = "x_login_mac.rs"]
 pub mod x_login;

@@ -109,6 +109,7 @@ fun MainScreen(vm: ChatViewModel) {
             if (vm.mentionsOpen) MentionsScreen(vm)
             settings?.let { SettingsScreen(vm, start = it, onClose = { settings = null }) }
             vm.loginRequest?.let { LoginWebScreen(it, vm) }
+            vm.findRequest?.let { key(it.id) { FindStreamScreen(it, vm) } }
         }
     }
 }
@@ -131,6 +132,11 @@ private fun Chats(vm: ChatViewModel, onAccounts: () -> Unit, onSettings: () -> U
     // moderation: what happened shows in the snackbar (the latest one replaces the one before)
     val mod = remember(vm) {
         ModController(vm, scope) { text -> scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(text) } }
+    }
+    LaunchedEffect(vm.notice) {
+        val text = vm.notice ?: return@LaunchedEffect
+        vm.notice = null
+        scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(text) }
     }
     var modesFor by remember { mutableStateOf<List<ChannelRef>?>(null) }
 
@@ -313,6 +319,7 @@ private fun Chats(vm: ChatViewModel, onAccounts: () -> Unit, onSettings: () -> U
                 SheetItem("Channels…") { changing = tab; tabMenu = null }
                 if (!tab.whisperOnly) SheetItem("Reload emotes") { vm.reloadEmotes(tab); tabMenu = null }
                 for (ch in tab.channels) if (!ch.isWhisper()) SheetItem("Stream link: ${ch.label()}") { vm.openStream(ch); tabMenu = null }
+                for (ch in tab.channels) if (vm.canFindStream(ch)) SheetItem("Find stream: ${ch.label()}") { vm.findStream(ch.sk()); tabMenu = null }
                 if (tab.channels.size > 1) for (ch in tab.channels) {
                     SheetItem("Remove ${ch.label()}") { vm.removeChannel(tab, ch); tabMenu = null }
                 }
@@ -714,6 +721,20 @@ private fun StatusBar(vm: ChatViewModel, tab: Tab, lines: List<Pair<String, Stri
     }
 }
 
+/** The way to a Rumble channel's chat: the person opens its live stream. It stays when the status bar is folded or closed. */
+@Composable
+private fun FindStreamBar(name: String?, detail: String?, onClick: () -> Unit) {
+    // what went wrong with the last pick (it ended, another channel's video); the general reason is in the status bar
+    val why = detail?.takeIf { it.isNotBlank() && !it.startsWith("Rumble doesn't let apps") }
+    Row(Modifier.fillMaxWidth().background(AguColors.Surface).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        PlatformLogo("rumble", 14.dp)
+        Column(Modifier.padding(start = 10.dp)) {
+            Text(if (name == null) "Find the Rumble stream" else "Find $name's Rumble stream", color = AguColors.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            if (why != null) Text(why, color = AguColors.Muted, fontSize = 12.sp)
+        }
+    }
+}
+
 /** A small chevron, pointing down or [up]. */
 @Composable
 private fun Chevron(up: Boolean, color: Color, sizeDp: Int) {
@@ -813,6 +834,7 @@ private fun ChatList(vm: ChatViewModel, tab: Tab, jump: Jump?, onLongPress: (Row
             Triple(if (merged) "${if (ch.isWhisper()) "Whisper" else platformLabel(ch.platform)}: $label" else label, conn.detail, ch.sk())
         }
         StatusBar(vm, tab, lines.map { (label, detail, _) -> label to detail })
+        for (ch in tab.channels) if (vm.needsFindStream(ch)) FindStreamBar(if (tab.channels.count { vm.needsFindStream(it) } > 1) ch.label() else null, vm.conns[ch.sk()]?.detail) { vm.findStream(ch.sk()) }
     Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(Modifier.fillMaxSize(), state) {
             items(rows, key = { it.key }) { row ->

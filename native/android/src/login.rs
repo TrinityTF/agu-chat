@@ -6,6 +6,8 @@
 //!   when the sign-in cookies showed up, `{id, error}` when it failed, `{id, cancelled: true}` when it was closed.
 //! - `login.show` `{platform, url, id}` (Twitch): point the open window at `url`; the request ends (any `login.result`
 //!   for `id`) when the window is gone.
+//! - `find.webview` `{platform: "rumble-find", url, name, id}`: Find stream (`rumble::find`). Show the channel's page;
+//!   answer with `login.result {id, cookies: [["url", <the video page the person opened>]]}` or `{id, cancelled: true}`.
 //! - `login.close` `{platform}`: close the window (a cancel from Accounts, or the login ended).
 //! - `login.forget` `{platform}`: close it and drop the site's cookies, so the next login starts clean.
 //!
@@ -51,6 +53,10 @@ impl LoginBridge {
     /// Ask the app for a window event; the future resolves with its answer. A request that is dropped without an
     /// answer (the window was closed by core, or replaced) is an empty error.
     pub fn request(&self, kind: &'static str, platform: &'static str, url: &str) -> BoxFuture<'static, Answer> {
+        self.request_named(kind, platform, url, "")
+    }
+
+    fn request_named(&self, kind: &'static str, platform: &'static str, url: &str, name: &str) -> BoxFuture<'static, Answer> {
         let (tx, rx) = oneshot::channel();
         let id = {
             let mut s = self.state.lock().unwrap();
@@ -61,7 +67,11 @@ impl LoginBridge {
             s.waiting.insert(id, Waiting { platform, tx });
             id
         };
-        (self.sink)(kind, &json!({"platform": platform, "url": url, "id": id}));
+        let mut ev = json!({"platform": platform, "url": url, "id": id});
+        if !name.is_empty() {
+            ev["name"] = json!(name);
+        }
+        (self.sink)(kind, &ev);
         Box::pin(async move { rx.await.unwrap_or_else(|_| Err(String::new())) })
     }
 
@@ -127,6 +137,15 @@ impl LoginBridge {
             close: Arc::new({
                 let b = b.clone();
                 move || b.close("rumble", "login.close")
+            }),
+        });
+        rumble::find::set_find_hook(rumble::find::FindHook {
+            open: Arc::new({
+                let b = b.clone();
+                move |url: String, name: String| {
+                    let f = b.request_named("find.webview", "rumble-find", &url, &name);
+                    Box::pin(async move { found_url(&f.await?) })
+                }
             }),
         });
         youtube::auth::set_login_hook(youtube::auth::LoginHook {
@@ -200,6 +219,11 @@ pub fn rumble_cookies(pairs: Pairs) -> Result<rumble::login::Pairs, String> {
         Some(_) => Ok(pairs),
         None => Err("The Rumble login did not finish, try again.".into()),
     }
+}
+
+/// The video page the person opened in Find stream.
+pub fn found_url(pairs: &[(String, String)]) -> Result<String, String> {
+    get(pairs, "url").map(str::to_string).ok_or_else(String::new)
 }
 
 pub fn youtube_cookies(pairs: Pairs) -> Result<youtube::auth::Cookies, String> {
@@ -295,6 +319,21 @@ mod tests {
         assert_eq!(log.lock().unwrap()[1].0, "login.show");
         b.close("twitch", "login.close");
         assert_eq!(block_on(show), Err(String::new()));
+    }
+
+    #[test]
+    fn find_stream_names_the_channel_and_answers_with_the_page() {
+        let (b, log) = bridge();
+        let login = b.request("login.webview", "rumble", "u");
+        let fut = b.request_named("find.webview", "rumble-find", "https://rumble.com/c/agu", "agu");
+        let (kind, ev) = log.lock().unwrap()[1].clone();
+        assert_eq!((kind.as_str(), ev["name"].as_str(), ev["url"].as_str()), ("find.webview", Some("agu"), Some("https://rumble.com/c/agu")));
+        // a Rumble login that is open stays
+        assert_eq!(b.pending(), 2);
+        b.answer(&json!({"id": ev["id"], "cookies": [["url", "https://rumble.com/v1abc-x.html"]]})).unwrap();
+        assert_eq!(found_url(&block_on(fut).unwrap()).as_deref(), Ok("https://rumble.com/v1abc-x.html"));
+        assert_eq!(found_url(&[]), Err(String::new()));
+        drop(login);
     }
 
     #[test]

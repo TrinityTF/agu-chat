@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -97,6 +98,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** The updater as the Settings screen shows it. */
     var updater by mutableStateOf(UpdaterInfo())
         private set
+    /** The Find stream screen the core asked for, or null. */
+    var findRequest by mutableStateOf<FindRequest?>(null)
+        private set
+    /** What to say once, from outside a screen's own snackbar (a shared link). */
+    var notice by mutableStateOf<String?>(null)
+    /** The saved tabs are open. */
+    private val restored = kotlinx.coroutines.CompletableDeferred<Unit>()
     /** The sign-in WebView the core asked for (YouTube, X, Twitch), or null. */
     var loginRequest by mutableStateOf<LoginRequest?>(null)
         private set
@@ -133,6 +141,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     "preview" -> onPreview(e.data)
                     "accounts" -> parseAccounts(e.data)?.let { withContext(Dispatchers.Main) { accounts = it } }
                     "login.webview", "login.show" -> onLoginRequest(e.kind, e.data)
+                    "find.webview" -> onFindRequest(e.data)
                     "login.close", "login.forget" -> {
                         val platform = (e.data as? JsonObject)?.get("platform")?.jsonPrimitive?.contentOrNull
                         withContext(Dispatchers.Main) {
@@ -152,6 +161,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { Core.call("settings.meta") }.getOrNull()?.let { (it as? JsonObject)?.let { o -> settingsMeta = o } }
             runCatching { Core.call("updater.get") }.getOrNull()?.let { updater = UpdaterInfo.parse(it) }
             restoreTabs()
+            restored.complete(Unit)
             refreshAccounts()
             runCatching { Core.call("app.info").jsonObject["version"]?.jsonPrimitive?.contentOrNull }
                 .getOrNull()?.let { appVersion = it }
@@ -838,6 +848,73 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun termsList(sk: String): JsonObject? = callObj("terms.list") { put("sk", sk) }
     suspend fun termsAdd(sk: String, text: String): JsonObject? = callObj("terms.add") { put("sk", sk); put("text", text) }
     suspend fun termsRemove(sk: String, id: String): JsonObject? = callObj("terms.remove") { put("sk", sk); put("id", id) }
+
+    // ---- Rumble: Find stream ---------------------------------------------------------------------
+
+    /** A Rumble channel whose live stream the person can open for the app (not one video). */
+    fun canFindStream(ch: ChannelRef): Boolean = ch.platform == "rumble" && !Regex("^(embed/)?v[0-9a-z]{4,}$", RegexOption.IGNORE_CASE).matches(ch.channel)
+
+    /** Rumble doesn't say whether this channel is live: the person has to open its stream. */
+    fun needsFindStream(ch: ChannelRef): Boolean = canFindStream(ch) && conns[ch.sk()]?.let { it.state == "unavailable" && it.live != true } == true
+
+    /** Show the channel's page; the core answers with a `find.webview` event, and the outcome shows in the channel's status. */
+    fun findStream(sk: String) {
+        viewModelScope.launch {
+            try { Core.call("rumble.find", buildJsonObject { put("sk", sk) }) } catch (e: CoreError) { notice = e.message ?: "Find stream did not open" }
+        }
+    }
+
+    private suspend fun onFindRequest(data: JsonElement) {
+        val o = data as? JsonObject ?: return
+        val id = o["id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: return
+        val url = o["url"]?.jsonPrimitive?.contentOrNull ?: return
+        withContext(Dispatchers.Main) { findRequest = FindRequest(id, url, o["name"]?.jsonPrimitive?.contentOrNull.orEmpty()) }
+    }
+
+    /** The video page the person opened, or null when they closed the screen. */
+    fun findAnswer(request: FindRequest, url: String?) {
+        if (findRequest?.id != request.id) return
+        findRequest = null
+        viewModelScope.launch {
+            runCatching {
+                Core.call("login.result", buildJsonObject {
+                    put("id", request.id)
+                    if (url != null) put("cookies", JsonArray(listOf(JsonArray(listOf(JsonPrimitive("url"), JsonPrimitive(url))))))
+                    else put("cancelled", true)
+                })
+            }
+        }
+    }
+
+    /** A link shared to the app: a Rumble live video goes to its channel's open chat, else it opens in a new tab. */
+    fun shared(text: String) {
+        viewModelScope.launch {
+            restored.await()
+            delay(800) // the restored chats are starting
+            val o = try {
+                Core.call("rumble.share", buildJsonObject { put("text", text) }) as? JsonObject ?: return@launch
+            } catch (e: CoreError) {
+                notice = e.message ?: "That isn't a Rumble video link."
+                return@launch
+            }
+            val channel = o["channel"]?.jsonPrimitive?.contentOrNull
+            if (channel != null) {
+                val tab = tabs.firstOrNull { t -> t.channels.any { it.platform == "rumble" && rumbleName(it.channel) == channel } }
+                if (tab != null) focusTab = tab.id
+                return@launch
+            }
+            val video = o["video"]?.jsonPrimitive?.contentOrNull ?: return@launch
+            if (o["live"]?.jsonPrimitive?.contentOrNull != "true") { notice = "That Rumble video isn't live."; return@launch }
+            val open = tabs.firstOrNull { t -> t.channels.any { it.platform == "rumble" && it.channel == video } }
+            if (open != null) focusTab = open.id else addTabWith(listOf(ChannelRef("rumble", video)))?.let { notice = it }
+        }
+    }
+
+    /** A channel as the core keys it: `c/name` or `user/name`. */
+    private fun rumbleName(channel: String): String {
+        val s = channel.trim().lowercase().removePrefix("https://").removePrefix("www.").removePrefix("rumble.com/").trimEnd('/')
+        return if ('/' in s) s else "c/$s"
+    }
 
     // ---- accounts ------------------------------------------------------------------------------
 

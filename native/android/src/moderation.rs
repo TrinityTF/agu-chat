@@ -283,6 +283,22 @@ impl Session {
         })
     }
 
+    // ---- Rumble: Find stream -----------------------------------------------------------------------
+
+    /// `{sk}`: show the channel's page so the person can open its live stream (a `find.webview` event follows).
+    pub(super) async fn rumble_find(&self, args: &Value) -> Result<Value, String> {
+        let source = self.source_of(str_arg(args, "sk")?)?;
+        let r = self.relay(&source, "/api/rumble/find", Some("POST"), None).await;
+        if r.ok { Ok(json!({"ok": true})) } else { Err(post_json_error(&r)) }
+    }
+
+    /// `{text}`: a link shared to the app -> `{channel}` (attached to that open channel) or `{video, live}` (open it).
+    pub(super) async fn rumble_share(&self, args: &Value) -> Result<Value, String> {
+        let source = SourceRef { platform: Platform::Rumble, channel: String::new() };
+        let r = self.relay(&source, "/api/rumble/share", Some("POST"), Some(json!({"text": str_arg(args, "text")?}))).await;
+        if r.ok { Ok(r.body) } else { Err(post_json_error(&r)) }
+    }
+
     // ---- the user card ---------------------------------------------------------------------------
 
     /// `{sk, user: {id, login, name, avatar}}` -> the card (see `card.rs`), with the person's lines in this chat.

@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
         setContent { AguTheme { MainScreen(vm) } }
         devFrames()
         fromNotification(intent)
+        fromShare(intent)
     }
 
     /** A tapped mention notification: show that message (its tab and line). */
@@ -40,6 +41,14 @@ class MainActivity : ComponentActivity() {
         val key = i?.getStringExtra(Notifier.EXTRA_KEY) ?: return
         i.removeExtra(Notifier.EXTRA_KEY)
         vm.openFromNotification(i.getStringExtra(Notifier.EXTRA_VK).orEmpty(), i.getStringExtra(Notifier.EXTRA_SK).orEmpty(), key)
+    }
+
+    /** A link shared from another app (a Rumble stream). */
+    private fun fromShare(i: android.content.Intent?) {
+        if (i?.action != android.content.Intent.ACTION_SEND) return
+        val text = i.getStringExtra(android.content.Intent.EXTRA_TEXT) ?: return
+        i.removeExtra(android.content.Intent.EXTRA_TEXT)
+        vm.shared(text.take(2000))
     }
 
     /**
@@ -84,5 +93,6 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         devFrames()
         fromNotification(intent)
+        fromShare(intent)
     }
 }

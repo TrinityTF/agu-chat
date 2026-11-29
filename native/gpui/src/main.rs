@@ -112,6 +112,7 @@ fn main() {
             {
                 layout::x_login::install(cx);
                 layout::rumble_login::install(cx);
+                layout::rumble_find::install(cx);
                 layout::youtube_login::install(cx);
                 layout::twitch_login::install(cx);
             }

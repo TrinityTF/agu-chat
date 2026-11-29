@@ -152,6 +152,20 @@ pub async fn resolve_rumble_video(id: &str) -> Result<Resolved, String> {
     }
 }
 
+/// Resolves the id of a video PAGE to its embed id and what it is. A page id and another video's embed id can be the
+/// same text, so this asks oEmbed first and only falls back to reading it as an embed id.
+pub async fn resolve_rumble_page(page_id: &str) -> Result<(String, Resolved), String> {
+    if let Some(embed_id) = embed_id_via_oembed(page_id).await {
+        return resolve_embed(&embed_id).await.map(|r| (embed_id, r));
+    }
+    resolve_embed(page_id).await.map(|r| (page_id.to_string(), r))
+}
+
+/// Resolves an embed id that is known to be one.
+pub async fn resolve_rumble_embed(embed_id: &str) -> Result<Resolved, String> {
+    resolve_embed(embed_id).await
+}
+
 async fn resolve_embed(embed_id: &str) -> Result<Resolved, String> {
     let path = format!("/embedJS/u3/?request=video&ver=2&v={}", enc(embed_id));
     let mut o = FetchOpts::new(FETCH_TIMEOUT_MS).header("Accept", "application/json");
@@ -206,7 +220,7 @@ pub fn video_from_json(body: &Value, embed_id: &str) -> Result<Resolved, String>
 }
 
 /// What a user sees when Rumble's bot check answers a channel page (it does, to every app).
-pub const CHANNEL_BLOCKED: &str = "Rumble doesn't let apps check whether a channel is live. Add the stream's video link (rumble.com/v...) to read its chat.";
+pub const CHANNEL_BLOCKED: &str = "Rumble doesn't let apps check whether a channel is live. Use Find stream to open the channel and pick its live video.";
 
 static JSON_SCRIPT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?s)<script type="application/json">(.*?)</script>"#).unwrap());
 

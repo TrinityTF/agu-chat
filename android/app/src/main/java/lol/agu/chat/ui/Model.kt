@@ -332,6 +332,10 @@ data class HypeTrain(
 @Immutable
 data class Jump(val vk: String, val key: String, val nonce: Long)
 
+/** The core wants the Find stream screen: a Rumble channel's page on [url], for the person to open [name]'s live stream. */
+@Immutable
+data class FindRequest(val id: Long, val url: String, val name: String)
+
 /** The core wants a sign-in screen: a WebView on [url]. [show] means "point the open window here" (Twitch's authorise page). */
 @Immutable
 data class LoginRequest(val id: Long, val platform: String, val url: String, val show: Boolean = false)

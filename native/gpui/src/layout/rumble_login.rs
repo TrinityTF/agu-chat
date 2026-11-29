@@ -107,7 +107,7 @@ fn close_window() {
 /// Rumble's login page offers Google / Apple sign-in in a popup (window.open). Without a handler wry blocks every
 /// popup. Sign-in providers and Rumble itself open in WebView2's own popup window (same profile, so the login
 /// lands in this WebView); anything else stays blocked.
-fn sign_in_popup(url: String, _features: wry::NewWindowFeatures) -> wry::NewWindowResponse {
+pub(super) fn sign_in_popup(url: String, _features: wry::NewWindowFeatures) -> wry::NewWindowResponse {
     let host = url.split("://").nth(1).unwrap_or("").split(['/', '?', '#']).next().unwrap_or("").rsplit('@').next().unwrap_or("").split(':').next().unwrap_or("").to_ascii_lowercase();
     let ok = ["accounts.google.com", "appleid.apple.com", "rumble.com"].iter().any(|d| host == *d || host.ends_with(&format!(".{d}")));
     if url.starts_with("https://") && ok {
@@ -118,7 +118,7 @@ fn sign_in_popup(url: String, _features: wry::NewWindowFeatures) -> wry::NewWind
 }
 
 /// A window handle for wry to build its child WebView in.
-struct HostWindow(isize);
+pub(super) struct HostWindow(pub(super) isize);
 
 impl HasWindowHandle for HostWindow {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {

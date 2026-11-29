@@ -1,5 +1,15 @@
 //! The page a channel's stream plays on (the desktop's "Stream link", the phone's too).
-use agu_chat_core::protocol::{Platform, SourceRef};
+use agu_chat_core::protocol::{ConnFrame, Platform, SourceRef};
+
+/// Find stream applies: a Rumble channel (not one video), whose live stream the user can open for the app.
+pub fn can_find_stream(s: &SourceRef) -> bool {
+    s.platform == Platform::Rumble && agu_chat_core::rumble::vendor::rumble::parse_rumble_source(s.channel.trim()).map(|r| r.kind == "channel").unwrap_or(false)
+}
+
+/// The chat waits for Find stream: Rumble does not say whether the channel is live.
+pub fn needs_find_stream(s: &SourceRef, st: Option<&ConnFrame>) -> bool {
+    can_find_stream(s) && st.map(|c| c.state == "unavailable" && c.live != Some(true)).unwrap_or(false)
+}
 
 /// The page a source's stream plays on, for "Stream link"; None for a whisper conversation (no stream) or a channel
 /// that does not parse. Built from the same parsers the platforms normalise channels with.
@@ -30,5 +40,25 @@ pub fn stream_url(s: &SourceRef) -> Option<String> {
             Some(id) => format!("https://x.com/i/broadcasts/{id}"),
             None => format!("https://x.com/{h}"),
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_stream_is_for_rumble_channels_that_are_unknown() {
+        let src = |platform, channel: &str| SourceRef { platform, channel: channel.into() };
+        let conn = |v: serde_json::Value| serde_json::from_value::<ConnFrame>(v).unwrap();
+        let r = src(Platform::Rumble, "c/agu");
+        assert!(can_find_stream(&r) && can_find_stream(&src(Platform::Rumble, "Agu")) && can_find_stream(&src(Platform::Rumble, "user/agu")));
+        assert!(!can_find_stream(&src(Platform::Rumble, "v7capuk")));
+        assert!(!can_find_stream(&src(Platform::Kick, "agu")));
+        assert!(needs_find_stream(&r, Some(&conn(serde_json::json!({"state": "unavailable", "live": false})))));
+        assert!(!needs_find_stream(&r, None));
+        assert!(!needs_find_stream(&r, Some(&conn(serde_json::json!({"state": "offline", "live": false})))));
+        // chat disabled on a live video
+        assert!(!needs_find_stream(&r, Some(&conn(serde_json::json!({"state": "unavailable", "live": true})))));
     }
 }

@@ -248,6 +248,26 @@ impl AguApp {
                     .child(crate::chat::inline::tracked("LIVE")),
             );
         }
+        // Rumble does not tell apps whether a channel is live: the user opens the stream
+        if let Some((src, st)) = rows.iter().find(|(s, st)| needs_find_stream(s, st.as_ref())) {
+            let why = st.as_ref().and_then(|s| s.detail.clone()).unwrap_or_default();
+            let src = src.clone();
+            header = header.child(
+                div()
+                    .id("hdr-find")
+                    .flex_none()
+                    .rounded(px(4.))
+                    .bg(c(theme::ACCENT))
+                    .px(px(6.))
+                    .py(px(1.))
+                    .text_size(px(11.))
+                    .text_color(c(theme::WHITE))
+                    .hover(|s| s.opacity(0.85))
+                    .tooltip(tip(format!("Rumble {}: {why}", short_name(&src))))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _w, cx| this.find_stream(src.clone(), cx)))
+                    .child("Find stream"),
+            );
+        }
         header = if !title.is_empty() {
             header.child(div().id("hdr-title").min_w_0().flex_1().truncate().text_size(px(11.)).text_color(c(theme::FAINT)).tooltip(tip(title.clone())).child(title))
         } else {
@@ -354,6 +374,10 @@ impl AguApp {
             if let Some(url) = stream_url(s) {
                 out.push(MenuEntry::Item(MenuItem::new("Stream link", move |this, _w, _cx| this.bridge.open_external(url.clone()))));
             }
+            if can_find_stream(s) {
+                let src = (*s).clone();
+                out.push(MenuEntry::Item(MenuItem::new("Find stream\u{2026}", move |this, _w, cx| this.find_stream(src.clone(), cx))));
+            }
             out.push(MenuEntry::Item(MenuItem::new("Remove from this split", move |this, _w, cx| this.remove_source(&t3, &l3, &k3, cx)).danger()));
         }
         if srcs.len() > 1 {
@@ -374,7 +398,8 @@ impl AguApp {
         let (t2, l2) = (t0.clone(), l0.clone());
         let (t3, l3) = (t0.clone(), l0.clone());
         let l4 = l0.clone();
-        vec![
+        let find = self.layout.tabs.iter().find(|t| t.id == tab_id).and_then(|t| crate::layout::tree::find_leaf(t.root.as_ref(), leaf_id)).and_then(|l| l.sources.iter().find(|s| can_find_stream(s)).cloned());
+        let mut out = vec![
             MenuEntry::Item(MenuItem::new("Change channel(s)\u{2026}", move |this, w, cx| this.open_dialog(Dialog::Change { tab_id: t0.clone(), leaf_id: l0.clone() }, w, cx))),
             MenuEntry::Item(MenuItem::new("Add split right", move |this, w, cx| this.open_dialog(Dialog::Split { tab_id: t1.clone(), leaf_id: l1.clone(), below: false }, w, cx))),
             MenuEntry::Item(MenuItem::new("Add split below", move |this, w, cx| this.open_dialog(Dialog::Split { tab_id: t2.clone(), leaf_id: l2.clone(), below: true }, w, cx))),
@@ -382,11 +407,25 @@ impl AguApp {
             MenuEntry::Item(MenuItem::new("Reload emotes", move |this, _w, cx| this.reload_emotes(&l4, cx))),
             MenuEntry::Sep,
             MenuEntry::Item(MenuItem::new("Close split", move |this, _w, cx| this.close_leaf(&t3, &l3, cx)).hint(close_key).danger()),
-        ]
+        ];
+        if let Some(src) = find {
+            out.insert(1, MenuEntry::Item(MenuItem::new("Find Rumble stream\u{2026}", move |this, _w, cx| this.find_stream(src.clone(), cx))));
+        }
+        out
+    }
+
+    /// Show the Rumble channel's page so the user can open its live stream (core: rumble::find); what came of it shows
+    /// in the channel's status.
+    pub fn find_stream(&mut self, source: SourceRef, cx: &mut Context<Self>) {
+        let bridge = self.bridge.clone();
+        cx.spawn(async move |_this, _cx| {
+            let _ = agu_chat_model::mod_caps::relay_api(&bridge, &source, "/api/rumble/find", Some("POST"), None).await;
+        })
+        .detach();
     }
 }
 
-pub use agu_chat_model::stream_link::stream_url;
+pub use agu_chat_model::stream_link::{can_find_stream, needs_find_stream, stream_url};
 
 #[allow(dead_code)]
 fn _w(_: &mut Window) {}
