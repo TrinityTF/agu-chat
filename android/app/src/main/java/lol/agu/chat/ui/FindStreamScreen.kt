@@ -40,16 +40,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.json.Json
+import kotlin.coroutines.resume
 
 /** A rumble.com video page (core: rumble::find::video_of checks it again). */
 private val videoPage = Regex("""^https://(www\.)?rumble\.com/v[0-9a-z]+(-[^/?#]*)?\.html([?#].*)?$""", RegexOption.IGNORE_CASE)
+
+/** The channel's live address, where the stream plays without the address changing (core: rumble::find::is_live_page). */
+private val livePage = Regex("""^https://(www\.)?rumble\.com/(c|user)/[^/?#]+/live/?([?#].*)?$""", RegexOption.IGNORE_CASE)
+
+/** What a page says its own address is (core: rumble::find::PAGE_ADDRESS_JS). */
+private const val PAGE_ADDRESS_JS = "(function(){var l=document.querySelector('link[rel=canonical]');return l?String(l.href):'';})()"
 
 private fun isVideo(url: String?) = url != null && videoPage.matches(url)
 
 /**
  * Find stream: a Rumble channel's own page, where the person opens the live stream. The app takes the address of the
- * video they opened and closes the screen; nothing in the page is read, clicked or scripted. If Rumble shows a check
- * it is the person's to answer.
+ * video they opened (on /live, the address the page gives for itself) and closes the screen; nothing else in the page
+ * is read and nothing is clicked. If Rumble shows a check it is the person's to answer.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -119,6 +128,11 @@ fun FindStreamScreen(request: FindRequest, vm: ChatViewModel) {
             delay(400)
             val u = web.url
             if (isVideo(u)) { vm.findAnswer(request, u); break }
+            if (u != null && livePage.matches(u)) {
+                val said = suspendCancellableCoroutine { c -> web.evaluateJavascript(PAGE_ADDRESS_JS) { if (c.isActive) c.resume(it) } }
+                val video = runCatching { Json.decodeFromString<String>(said) }.getOrNull()
+                if (isVideo(video)) { vm.findAnswer(request, video); break }
+            }
         }
     }
 

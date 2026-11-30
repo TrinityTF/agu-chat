@@ -1,10 +1,10 @@
 //! The "Find stream" window on macOS: a GPUI window with a WKWebView (`webview_host_mac.rs`) on a Rumble channel's own
 //! page. The same behaviour as `rumble_find.rs` (Windows): the user opens the live stream, the app takes the address
-//! of that video page and closes the window; nothing in the page is read, clicked or scripted. The web view keeps its
-//! own named data store (macOS 14+), so a check the user answered there does not come back each time.
+//! of that video page (on `/live`, the address the page gives for itself) and closes the window; nothing else in the
+//! page is read and nothing is clicked. The web view keeps its own named data store (macOS 14+), so a check the user answered there does not come back each time.
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use agu_chat_core::rumble::find::{self, FindHook};
@@ -82,12 +82,24 @@ fn open(cx: &mut App, req: Req) {
         }
     };
     CUR.with(|c| *c.borrow_mut() = Some(h.clone()));
+    // the video the channel's `/live` page says it is playing
+    let said: Arc<Mutex<Option<String>>> = Default::default();
     host::poll(cx, &h, POLL, move |h, cx| {
         if reply.borrow().is_none() {
             return false;
         }
+        let at = h.url();
+        if at.as_deref().is_some_and(find::is_live_page) {
+            let said = said.clone();
+            h.eval(find::PAGE_ADDRESS_JS, move |json| {
+                if let Some(url) = find::page_video(&json) {
+                    *said.lock().unwrap() = Some(url);
+                }
+            });
+        }
         // the video the user opened, or a page that changed its address without a navigation
-        let Some(url) = h.caught().or_else(|| h.url().filter(|u| find::video_of(u).is_some())) else { return true };
+        let told = said.lock().unwrap().take();
+        let Some(url) = h.caught().or(told).or_else(|| at.filter(|u| find::video_of(u).is_some())) else { return true };
         let r = reply.borrow_mut().take();
         if let Some(r) = r {
             let _ = r.send(Ok(url));

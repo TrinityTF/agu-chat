@@ -1,7 +1,7 @@
 //! The "Find stream" window: a Rumble channel's own page in Microsoft Edge WebView2 (through the `wry` crate), where
-//! the user opens the channel's live stream. The app takes the address of the video page they opened and closes the
-//! window; it reads nothing in the page, clicks nothing and runs no script there. If Rumble shows a check, the user
-//! answers it, and the web view's own profile (`<data>/webview-rumble-find`) keeps it for next time, like any
+//! the user opens the channel's live stream. The app takes the address of the video page they opened (on `/live`, the
+//! address the page gives for itself) and closes the window; it reads nothing else in the page and clicks nothing. If
+//! Rumble shows a check, the user answers it, and the web view's own profile (`<data>/webview-rumble-find`) keeps it for next time, like any
 //! browser; none of its cookies leave it. The user agent is WebView2's own. See `agu_chat_core::rumble::find`.
 //!
 //! A plain Win32 window for the reason given in `x_login.rs`. Requests cross to the UI thread over a channel
@@ -186,8 +186,26 @@ fn take(found: &Found, url: &str) -> bool {
     video
 }
 
+/// On the channel's `/live` page: ask it for its own address (the answer comes to `found`).
+fn ask_live_page() {
+    CUR.with(|c| {
+        let b = c.borrow();
+        let Some((f, wv)) = b.as_ref().and_then(|f| Some((f, f.webview.as_ref()?))) else { return };
+        if !wv.url().is_ok_and(|u| find::is_live_page(&u)) {
+            return;
+        }
+        let found = f.found.clone();
+        let _ = wv.evaluate_script_with_callback(find::PAGE_ADDRESS_JS, move |json| {
+            if let Some(url) = find::page_video(&json) {
+                *found.lock().unwrap() = Some(url);
+            }
+        });
+    });
+}
+
 /// True when the user opened a video and its address went to the core.
 fn tick() -> bool {
+    ask_live_page();
     let found = CUR.with(|c| {
         let b = c.borrow();
         let f = b.as_ref()?;

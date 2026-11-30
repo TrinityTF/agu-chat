@@ -1,9 +1,10 @@
 //! Find stream: which live video a Rumble channel's chat belongs to, picked by the user.
 //!
 //! Rumble answers channel pages with a bot check to every app, so a channel's name does not lead to its current
-//! stream. The user can: the app shows the channel's `/live` address (Rumble sends a browser on to the current stream)
-//! or its page in an ordinary web view the user opened, and takes the address of the video they end up on. Nothing in the page is read, clicked or scripted, and nothing
-//! gets past a check; whatever the page asks is for the user.
+//! stream. The user can: the app shows the channel's `/live` address (Rumble plays the current stream there) or its
+//! page in an ordinary web view the user opened, and takes the address of the video they end up on. The `/live` address
+//! stays as it is while the stream plays, so there the app asks the page for its canonical address (`PAGE_ADDRESS_JS`),
+//! and for nothing else. Nothing is clicked and nothing gets past a check; whatever the page asks is for the user.
 //!
 //! The picked video stays attached to the channel (in memory and in `<data>/rumble-picks.json`) until it has not been
 //! live for `PICK_TTL_MS` or another one is picked.
@@ -30,11 +31,27 @@ pub struct FindHook {
     pub open: Arc<dyn Fn(String, String) -> FindFuture + Send + Sync>,
 }
 
-/// The page Find stream opens: the channel's `/live` address, which goes to its current stream, or (`page`) the channel's
-/// own page to choose from. `/live` is only known to work for `c/` channels.
+/// The page Find stream opens: the channel's `/live` address, which plays its current stream (and shows the channel's
+/// page when there is none), or (`page`) the channel's own page to choose from.
 pub fn start_url(src: &RumbleSource, page: bool) -> String {
     let url = rumble_source_url(src);
-    if page || src.space.as_deref() != Some("c") { url } else { format!("{url}/live") }
+    if page || !matches!(src.space.as_deref(), Some("c" | "user")) { url } else { format!("{url}/live") }
+}
+
+/// What a page says its own address is ("" when it doesn't). Only run on an `is_live_page` address.
+pub const PAGE_ADDRESS_JS: &str = "(function(){var l=document.querySelector('link[rel=canonical]');return l?String(l.href):'';})()";
+
+/// `https://rumble.com/c/x/live` or `/user/x/live`, where the stream plays without the address changing.
+pub fn is_live_page(url: &str) -> bool {
+    let Some(path) = rumble_path(url) else { return false };
+    let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
+    matches!(parts[..], ["c" | "user", name, "live"] if !name.is_empty())
+}
+
+/// The video address in what `PAGE_ADDRESS_JS` gave (JSON text), if that is a video.
+pub fn page_video(json: &str) -> Option<String> {
+    let url: String = serde_json::from_str(json).ok()?;
+    video_of(&url).map(|_| url)
 }
 
 /// The window's title, which says what to do in it.
@@ -230,9 +247,23 @@ mod tests {
     fn find_stream_starts_at_the_live_address() {
         assert_eq!(start_url(&src("c", "agu"), false), "https://rumble.com/c/agu/live");
         assert_eq!(start_url(&src("c", "agu"), true), "https://rumble.com/c/agu");
-        assert_eq!(start_url(&src("user", "agu"), false), "https://rumble.com/user/agu");
+        assert_eq!(start_url(&src("user", "agu"), false), "https://rumble.com/user/agu/live");
         // the address it starts on is not a video itself
         assert_eq!(video_of("https://rumble.com/c/agu/live"), None);
+        assert_eq!(start_url(&src("user", "agu"), true), "https://rumble.com/user/agu");
+    }
+
+    #[test]
+    fn the_live_page_says_which_video_it_plays() {
+        assert!(is_live_page("https://rumble.com/c/agu/live"));
+        assert!(is_live_page("https://rumble.com/user/agu/live/?x=1"));
+        for u in ["https://rumble.com/c/agu", "https://rumble.com/c//live", "https://rumble.com/live", "https://evil.com/c/agu/live", "https://rumble.com/c/agu/live/x", ""] {
+            assert!(!is_live_page(u), "{u}");
+        }
+        assert_eq!(page_video("\"https://rumble.com/v7abc12-agu-live.html\"").as_deref(), Some("https://rumble.com/v7abc12-agu-live.html"));
+        for j in ["\"https://rumble.com/c/agu\"", "\"https://evil.com/v7abc12-x.html\"", "\"\"", "null", "{}", ""] {
+            assert_eq!(page_video(j), None, "{j}");
+        }
     }
 
     #[test]
