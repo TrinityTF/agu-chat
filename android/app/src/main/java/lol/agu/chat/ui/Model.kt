@@ -188,6 +188,7 @@ data class Row(
     val action: Boolean = false,
     val firstMsg: Boolean = false,
     val returning: Boolean = false,
+    val raider: Boolean = false,
     val highlighted: Boolean = false,
     val deleted: Boolean = false,
     val deletedNote: String? = null,
@@ -332,7 +333,7 @@ data class HypeTrain(
 @Immutable
 data class Jump(val vk: String, val key: String, val nonce: Long)
 
-/** The core wants the Find stream screen: a Rumble channel's page on [url], for the person to open [name]'s live stream. */
+/** The core wants the Live Check screen for Rumble: a Rumble channel's page on [url], for the person to open [name]'s live stream. */
 @Immutable
 data class FindRequest(val id: Long, val url: String, val name: String)
 

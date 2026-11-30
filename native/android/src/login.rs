@@ -6,7 +6,7 @@
 //!   when the sign-in cookies showed up, `{id, error}` when it failed, `{id, cancelled: true}` when it was closed.
 //! - `login.show` `{platform, url, id}` (Twitch): point the open window at `url`; the request ends (any `login.result`
 //!   for `id`) when the window is gone.
-//! - `find.webview` `{platform: "rumble-find", url, name, id}`: Find stream (`rumble::find`). Show the channel's page;
+//! - `find.webview` `{platform: "rumble-find", url, name, id}`: Live Check on Rumble (`rumble::find`). Show the channel's page;
 //!   answer with `login.result {id, cookies: [["url", <the video page the person opened>]]}` or `{id, cancelled: true}`.
 //! - `login.close` `{platform}`: close the window (a cancel from Accounts, or the login ended).
 //! - `login.forget` `{platform}`: close it and drop the site's cookies, so the next login starts clean.
@@ -221,7 +221,7 @@ pub fn rumble_cookies(pairs: Pairs) -> Result<rumble::login::Pairs, String> {
     }
 }
 
-/// The video page the person opened in Find stream.
+/// The video page the person opened in Live Check.
 pub fn found_url(pairs: &[(String, String)]) -> Result<String, String> {
     get(pairs, "url").map(str::to_string).ok_or_else(String::new)
 }

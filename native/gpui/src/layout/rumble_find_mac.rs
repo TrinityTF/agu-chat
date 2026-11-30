@@ -1,4 +1,4 @@
-//! The "Find stream" window on macOS: a GPUI window with a WKWebView (`webview_host_mac.rs`) on a Rumble channel's own
+//! The "Live Check" window for Rumble on macOS: a GPUI window with a WKWebView (`webview_host_mac.rs`) on a Rumble channel's own
 //! page. The same behaviour as `rumble_find.rs` (Windows): the user opens the live stream, the app takes the address
 //! of that video page (on `/live`, the address the page gives for itself) and closes the window; nothing else in the
 //! page is read and nothing is clicked. The web view keeps its own named data store (macOS 14+), so a check the user answered there does not come back each time.
@@ -39,7 +39,7 @@ thread_local! {
     static CUR: RefCell<Option<Host>> = const { RefCell::new(None) };
 }
 
-/// Hook the core's Find stream up to this window. Called once, with the real backend.
+/// Hook the core's Live Check up to this window. Called once, with the real backend.
 pub fn install(cx: &mut App) {
     let (tx, mut rx) = mpsc::unbounded::<Req>();
     find::set_find_hook(FindHook {
@@ -76,7 +76,7 @@ fn open(cx: &mut App, req: Req) {
         Err(e) => {
             let r = reply.borrow_mut().take();
             if let Some(r) = r {
-                let _ = r.send(Err(format!("Could not open the Find stream window ({e}).")));
+                let _ = r.send(Err(format!("Could not open the Live Check window ({e}).")));
             }
             return;
         }

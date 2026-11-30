@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use agu_chat_core::protocol::{ConnFrame, Platform, SourceRef};
 use gpui::{
-    div, prelude::*, px, Animation, AnimationExt, AnyElement, ClickEvent, Context, Window,
+    div, prelude::*, px, Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Window,
 };
 
 use crate::icons;
@@ -185,7 +185,7 @@ impl AguApp {
                         }
                     })
                     .on_click(cx.listener(move |this, _: &ClickEvent, _w, cx| {
-                        let entries = this.chip_entries(&tid, &lid, platform);
+                        let entries = this.chip_entries(&tid, &lid, platform, cx);
                         let anchor = this.anchor(&ck);
                         this.toggle_menu(&ck, anchor, false, entries, cx);
                     }))
@@ -248,24 +248,28 @@ impl AguApp {
                     .child(crate::chat::inline::tracked("LIVE")),
             );
         }
-        // Rumble does not tell apps whether a channel is live: the user opens the stream
-        if let Some((src, st)) = rows.iter().find(|(s, st)| needs_find_stream(s, st.as_ref())) {
-            let why = st.as_ref().and_then(|s| s.detail.clone()).unwrap_or_default();
-            let src = src.clone();
+        // Look again at what is not live. In the accent colour when Rumble waits for it: the user opens the stream there.
+        let lc = live_check(&rows);
+        let urgent = lc.open.is_some();
+        if urgent || (!lc.check.is_empty() && width >= 300.) {
+            let mut why: Vec<String> = vec![lc.said().replacen("Checking", "Check now:", 1)];
+            if let Some((s, st)) = rows.iter().find(|(s, _)| lc.open.as_ref() == Some(s)) {
+                why.push(format!("Rumble {}: {}", short_name(s), st.as_ref().and_then(|s| s.detail.clone()).unwrap_or_default()));
+            }
+            let lid = leaf_id.clone();
             header = header.child(
                 div()
                     .id("hdr-find")
                     .flex_none()
                     .rounded(px(4.))
-                    .bg(c(theme::ACCENT))
                     .px(px(6.))
                     .py(px(1.))
                     .text_size(px(11.))
-                    .text_color(c(theme::WHITE))
-                    .hover(|s| s.opacity(0.85))
-                    .tooltip(tip(format!("Rumble {}: {why}", short_name(&src))))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _w, cx| this.find_stream(src.clone(), false, cx)))
-                    .child("Find stream"),
+                    .when(urgent, |d| d.bg(c(theme::ACCENT)).text_color(c(theme::WHITE)).hover(|s| s.opacity(0.85)))
+                    .when(!urgent, |d| d.bg(c(theme::RAISED_2)).text_color(c(theme::MUTED)).hover(|s| s.text_color(c(theme::TEXT))))
+                    .tooltip(tip(why.join("\n")))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _w, cx| this.run_live_check(&lid, lc.clone(), cx)))
+                    .child("Live Check"),
             );
         }
         header = if !title.is_empty() {
@@ -359,7 +363,7 @@ impl AguApp {
         header.into_any_element()
     }
 
-    fn chip_entries(&self, tab_id: &str, leaf_id: &str, platform: Platform) -> Vec<MenuEntry> {
+    fn chip_entries(&self, tab_id: &str, leaf_id: &str, platform: Platform, cx: &App) -> Vec<MenuEntry> {
         let tab = self.layout.tabs.iter().find(|t| t.id == tab_id);
         let Some(leaf) = tab.and_then(|t| crate::layout::tree::find_leaf(t.root.as_ref(), leaf_id)) else { return vec![] };
         let srcs: Vec<_> = leaf.sources.iter().filter(|s| s.platform == platform).collect();
@@ -374,10 +378,14 @@ impl AguApp {
             if let Some(url) = stream_url(s) {
                 out.push(MenuEntry::Item(MenuItem::new("Stream link", move |this, _w, _cx| this.bridge.open_external(url.clone()))));
             }
-            if can_find_stream(s) {
-                let (src, src2) = ((*s).clone(), (*s).clone());
-                out.push(MenuEntry::Item(MenuItem::new("Find stream\u{2026}", move |this, _w, cx| this.find_stream(src.clone(), false, cx))));
-                out.push(MenuEntry::Item(MenuItem::new("Choose stream on the channel page\u{2026}", move |this, _w, cx| this.find_stream(src2.clone(), true, cx))));
+            let rumble = can_find_stream(s);
+            if rumble || not_live(s, self.conn_of(leaf_id, s, cx).as_ref()) {
+                let (lid, lc) = (leaf_id.to_string(), LiveCheck { check: vec![(*s).clone()], open: rumble.then(|| (*s).clone()) });
+                out.push(MenuEntry::Item(MenuItem::new("Live Check", move |this, _w, cx| this.run_live_check(&lid, lc.clone(), cx))));
+            }
+            if rumble {
+                let src = (*s).clone();
+                out.push(MenuEntry::Item(MenuItem::new("Choose stream on the channel page\u{2026}", move |this, _w, cx| this.find_stream(src.clone(), cx))));
             }
             out.push(MenuEntry::Item(MenuItem::new("Remove from this split", move |this, _w, cx| this.remove_source(&t3, &l3, &k3, cx)).danger()));
         }
@@ -399,7 +407,9 @@ impl AguApp {
         let (t2, l2) = (t0.clone(), l0.clone());
         let (t3, l3) = (t0.clone(), l0.clone());
         let l4 = l0.clone();
-        let find = self.layout.tabs.iter().find(|t| t.id == tab_id).and_then(|t| crate::layout::tree::find_leaf(t.root.as_ref(), leaf_id)).and_then(|l| l.sources.iter().find(|s| can_find_stream(s)).cloned());
+        let leaf = self.layout.tabs.iter().find(|t| t.id == tab_id).and_then(|t| crate::layout::tree::find_leaf(t.root.as_ref(), leaf_id));
+        let find = leaf.as_ref().and_then(|l| l.sources.iter().find(|s| can_find_stream(s)).cloned());
+        let can_check = leaf.is_some_and(|l| l.sources.iter().any(|s| !is_whisper(s)));
         let mut out = vec![
             MenuEntry::Item(MenuItem::new("Change channel(s)\u{2026}", move |this, w, cx| this.open_dialog(Dialog::Change { tab_id: t0.clone(), leaf_id: l0.clone() }, w, cx))),
             MenuEntry::Item(MenuItem::new("Add split right", move |this, w, cx| this.open_dialog(Dialog::Split { tab_id: t1.clone(), leaf_id: l1.clone(), below: false }, w, cx))),
@@ -410,25 +420,67 @@ impl AguApp {
             MenuEntry::Item(MenuItem::new("Close split", move |this, _w, cx| this.close_leaf(&t3, &l3, cx)).hint(close_key).danger()),
         ];
         if let Some(src) = find {
-            let src2 = src.clone();
-            out.insert(1, MenuEntry::Item(MenuItem::new("Find Rumble stream\u{2026}", move |this, _w, cx| this.find_stream(src.clone(), false, cx))));
-            out.insert(2, MenuEntry::Item(MenuItem::new("Choose Rumble stream on the channel page\u{2026}", move |this, _w, cx| this.find_stream(src2.clone(), true, cx))));
+            out.insert(1, MenuEntry::Item(MenuItem::new("Choose Rumble stream on the channel page\u{2026}", move |this, _w, cx| this.find_stream(src.clone(), cx))));
+        }
+        if can_check {
+            let lid = leaf_id.to_string();
+            out.insert(1, MenuEntry::Item(MenuItem::new("Live Check", move |this, _w, cx| this.leaf_live_check(&lid, cx))));
         }
         out
     }
 
-    /// Open the Rumble channel's live stream (`page`: its page, to choose from) so the app learns which video it is
-    /// (core: rumble::find); what came of it shows in the channel's status.
-    pub fn find_stream(&mut self, source: SourceRef, page: bool, cx: &mut Context<Self>) {
+    /// Open the Rumble channel's page to choose its live stream from, so the app learns which video it is (core:
+    /// rumble::find); what came of it shows in the channel's status.
+    pub fn find_stream(&mut self, source: SourceRef, cx: &mut Context<Self>) {
         let bridge = self.bridge.clone();
         cx.spawn(async move |_this, _cx| {
-            let _ = agu_chat_model::mod_caps::relay_api(&bridge, &source, "/api/rumble/find", Some("POST"), Some(serde_json::json!({ "page": page }))).await;
+            let _ = agu_chat_model::mod_caps::relay_api(&bridge, &source, "/api/rumble/find", Some("POST"), Some(serde_json::json!({ "page": true }))).await;
+        })
+        .detach();
+    }
+
+    /// What a split knows about one of its channels.
+    fn conn_of(&self, leaf_id: &str, s: &SourceRef, cx: &App) -> Option<ConnFrame> {
+        self.panes.get(leaf_id).and_then(|p| p.view.read(cx).status.get(&source_key(s)).cloned())
+    }
+
+    fn leaf_rows(&self, leaf: &Leaf, cx: &App) -> Vec<(SourceRef, Option<ConnFrame>)> {
+        leaf.sources.iter().map(|s| (s.clone(), self.conn_of(&leaf.id, s, cx))).collect()
+    }
+
+    /// Live Check on a split.
+    fn leaf_live_check(&mut self, leaf_id: &str, cx: &mut Context<Self>) {
+        let Some(leaf) = self.layout.tabs.iter().find_map(|t| crate::layout::tree::find_leaf(t.root.as_ref(), leaf_id)) else { return };
+        let lc = live_check(&self.leaf_rows(&leaf, cx));
+        self.run_live_check(leaf_id, lc, cx);
+    }
+
+    /// Live Check on every split of a tab.
+    pub fn tab_live_check(&mut self, tab_id: &str, cx: &mut Context<Self>) {
+        let Some(tab) = self.layout.tabs.iter().find(|t| t.id == tab_id) else { return };
+        let ls: Vec<Leaf> = crate::layout::tree::leaves(tab.root.as_ref());
+        let Some(first) = ls.first().map(|l| l.id.clone()) else { return };
+        let rows: Vec<_> = ls.iter().flat_map(|l| self.leaf_rows(l, cx)).collect();
+        self.run_live_check(&first, live_check(&rows), cx);
+    }
+
+    /// Run a Live Check and say so in the split `leaf_id`; the answers show in each channel's status.
+    pub fn run_live_check(&mut self, leaf_id: &str, lc: LiveCheck, cx: &mut Context<Self>) {
+        let bridge = self.bridge.clone();
+        let pane = self.panes.get(leaf_id).map(|p| p.view.clone());
+        if let Some(p) = &pane {
+            p.update(cx, |p, cx| p.notify_toast(&lc.said(), cx));
+        }
+        cx.spawn(async move |_this, cx| {
+            if let (Err(e), Some(p)) = (agu_chat_model::stream_link::run_live_check(&bridge, &lc).await, pane) {
+                let _ = p.update(cx, |p, cx| p.notify_toast(&e, cx));
+            }
         })
         .detach();
     }
 }
 
-pub use agu_chat_model::stream_link::{can_find_stream, needs_find_stream, stream_url};
+pub use agu_chat_model::stream_link::{can_find_stream, live_check, not_live, stream_url, LiveCheck};
 
 #[allow(dead_code)]
 fn _w(_: &mut Window) {}

@@ -119,7 +119,7 @@ private fun TwitchPinCard(vm: ChatViewModel, ch: ChannelRef, p: TwitchPin, multi
                 Text("Replying to @${r.user.orEmpty()}: ${r.text.orEmpty()}", color = AguColors.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp, top = 4.dp))
             }
             // the message alone: no name, badges, time or reply line of its own
-            val body = remember(row) { row.copy(user = null, badges = emptyList(), reply = null, mod = null, highlight = null, highlighted = false, mention = false, firstMsg = false, returning = false, link = null, action = false) }
+            val body = remember(row) { row.copy(user = null, badges = emptyList(), reply = null, mod = null, highlight = null, highlighted = false, mention = false, firstMsg = false, returning = false, raider = false, link = null, action = false) }
             Box(Modifier.fillMaxWidth().let { if (open) it else it.heightIn(max = (d.bodySp * 1.75f).dp).clipToBounds() }) {
                 CompositionLocalProvider(LocalModMode provides false, LocalMod provides null, LocalDisplay provides d.copy(timestamps = false)) { MessageRow(body, onLongPress = {}) }
             }

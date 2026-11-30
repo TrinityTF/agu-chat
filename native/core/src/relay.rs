@@ -2,7 +2,7 @@
 //! See docs/ARCHITECTURE.md ("Sources", "The api router").
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
 use serde_json::{json, Value};
@@ -13,6 +13,8 @@ use crate::protocol::{ApiInit, ApiResult, Frame, SourceRef, SubId};
 use crate::util::uuid_v4;
 
 pub const LINGER_MS: u64 = 30_000;
+/// A source is not checked again by Live Check sooner than this.
+pub const CHECK_LIVE_MS: u64 = 3000;
 
 /// `(subId, frame) => void`
 pub type SendFn = Arc<dyn Fn(&SubId, &Frame) + Send + Sync>;
@@ -21,6 +23,8 @@ struct Entry {
     source: Arc<dyn Source>,
     subs: Arc<Mutex<HashSet<SubId>>>,
     linger: Option<JoinHandle<()>>,
+    /// the last Live Check
+    checked: Option<Instant>,
 }
 
 struct Inner {
@@ -65,7 +69,7 @@ impl SourceManager {
                 });
                 let m = self.modules.get(&r.platform).ok_or("unknown platform")?;
                 let src = m.create_source(channel, emit, self.ctx.clone());
-                inner.sources.insert(key.clone(), Entry { source: src.clone(), subs, linger: None });
+                inner.sources.insert(key.clone(), Entry { source: src.clone(), subs, linger: None, checked: None });
                 // Started before the new subscriber is added, as in JS: it gets the state from the snapshot below.
                 src.start();
             }
@@ -110,6 +114,22 @@ impl SourceManager {
                 }
             }));
         }
+    }
+
+    /// Live Check on a running source; false when there is none. Checks in quick succession count as one.
+    pub fn check_live(&self, r: &SourceRef) -> bool {
+        let Ok(key) = self.key_of(r) else { return false };
+        let src = {
+            let mut inner = self.inner.lock().unwrap();
+            let Some(e) = inner.sources.get_mut(&key) else { return false };
+            if e.checked.is_some_and(|t| t.elapsed() < Duration::from_millis(CHECK_LIVE_MS)) {
+                return true;
+            }
+            e.checked = Some(Instant::now());
+            e.source.clone()
+        };
+        src.check_live();
+        true
     }
 
     pub fn stop_all(&self) {

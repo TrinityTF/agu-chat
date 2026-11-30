@@ -1,4 +1,4 @@
-//! Find stream: which live video a Rumble channel's chat belongs to, picked by the user.
+//! Live Check on Rumble: which live video a Rumble channel's chat belongs to, picked by the user.
 //!
 //! Rumble answers channel pages with a bot check to every app, so a channel's name does not lead to its current
 //! stream. The user can: the app shows the channel's `/live` address (Rumble plays the current stream there) or its
@@ -31,7 +31,7 @@ pub struct FindHook {
     pub open: Arc<dyn Fn(String, String) -> FindFuture + Send + Sync>,
 }
 
-/// The page Find stream opens: the channel's `/live` address, which plays its current stream (and shows the channel's
+/// The page Live Check opens: the channel's `/live` address, which plays its current stream (and shows the channel's
 /// page when there is none), or (`page`) the channel's own page to choose from.
 pub fn start_url(src: &RumbleSource, page: bool) -> String {
     let url = rumble_source_url(src);
@@ -112,8 +112,8 @@ pub fn same_name(name: &str, author_url: &str) -> bool {
 }
 
 /// What the user reads when the picked video is over (or was never live).
-pub const PICK_ENDED: &str = "The stream you picked isn't live any more. Use Find stream to open the new one.";
-pub const PICK_NOT_LIVE: &str = "That video isn't live, so the channel may be offline. Use Find stream again once it is live.";
+pub const PICK_ENDED: &str = "The stream you picked isn't live any more. Use Live Check to open the new one.";
+pub const PICK_NOT_LIVE: &str = "That video isn't live, so the channel may be offline. Use Live Check again once it is live.";
 
 /// Why a picked video can not be this channel's chat, if it can't.
 pub fn pick_problem(src: &RumbleSource, res: &Resolved) -> Option<String> {
@@ -122,7 +122,7 @@ pub fn pick_problem(src: &RumbleSource, res: &Resolved) -> Option<String> {
     }
     if !author_matches(src, &res.author_url) {
         let who = if res.author.is_empty() { "another channel".to_string() } else { res.author.clone() };
-        return Some(format!("That stream is from {who}, not {}. Use Find stream and open the right one.", src.id));
+        return Some(format!("That stream is from {who}, not {}. Use Live Check and open the right one.", src.id));
     }
     None
 }

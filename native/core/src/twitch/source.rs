@@ -17,7 +17,7 @@ use super::auth;
 use super::backlog::{fetch_recent, shape_recent};
 use super::helix::helix_get;
 use super::irc_hub::HubListener;
-use super::shared::{esub, hub};
+use super::shared::{esub, highlights, hub};
 use super::vendor::irc::{build_chat_msg, build_notice, IrcLine};
 use super::vendor::modfeed_text::{build_held_msg, build_moderate_entry, followers_mode_text, map_automod_status, slow_mode_text, text_from_fragments, toggle_mode_text};
 use crate::platforms::{Emit, Source};
@@ -27,6 +27,7 @@ use crate::util::{iso_ms, js_int_or, js_str_or_empty, js_to_number, now_ms, pars
 
 const MAX_BACKLOG: usize = 200;
 const MAX_AUTOMOD_QUEUE: usize = 50;
+const MAX_RAIDER_LINES: usize = 200;
 const MAX_SUSPICIOUS: usize = 300;
 const MAX_MOD_FEED: usize = 50;
 const LIVE_POLL_MS: u64 = 60_000;
@@ -79,6 +80,8 @@ struct St {
     automod_queue: Vec<Value>,
     suspicious: Map<String, Value>, // insertion ordered
     pinned: Option<Value>,
+    /// raiders' lines Twitch named before they came in over IRC
+    raider_lines: Vec<String>,
     esub_active: bool,
     esub_reason: Option<String>,
     named_feed: bool, // channel.moderate is live: the anonymous IRC-derived feed would double every entry
@@ -133,6 +136,7 @@ impl TwitchSource {
                 automod_queue: Vec::new(),
                 suspicious: Map::new(),
                 pinned: None,
+                raider_lines: Vec::new(),
                 esub_active: false,
                 esub_reason: None,
                 named_feed: false,
@@ -470,6 +474,24 @@ impl TwitchSource {
             self.push_backlog(msg.clone());
         }
         self.emit(json!({"type": "suspicious", "user": user, "msgId": msg_id, "msg": msg}));
+    }
+
+    /// A chat line is a raider's (highlights.rs). It may be named before or after the line itself comes in.
+    pub fn handle_raider(&self, msg_id: &str) {
+        {
+            let mut s = self.st.lock().unwrap();
+            match s.backlog.iter_mut().rev().find(|e| e["id"].as_str() == Some(msg_id)) {
+                Some(e) => e["raider"] = json!(true),
+                None => {
+                    s.raider_lines.push(msg_id.to_string());
+                    if s.raider_lines.len() > MAX_RAIDER_LINES {
+                        s.raider_lines.remove(0);
+                    }
+                    return;
+                }
+            }
+        }
+        self.emit(json!({"type": "raider", "msgId": msg_id}));
     }
 
     fn upsert_suspicious(&self, event: &Value) -> Value {
@@ -940,10 +962,18 @@ impl Source for TwitchSource {
         }
         hub().remove(&self.login);
         esub().detach(&me);
+        highlights().detach(&me);
     }
 
     fn snapshot(&self) -> Vec<Frame> {
         vec![self.conn_frame(), self.chatlog()]
+    }
+
+    fn check_live(self: Arc<Self>) {
+        // Helix needs the login; without it the live state stays unknown
+        if auth::current().is_some() {
+            tokio::spawn(async move { self.poll_live().await });
+        }
     }
 }
 
@@ -973,6 +1003,8 @@ impl HubListener for TwitchSource {
         if now_id.is_some() {
             let m = me.clone();
             tokio::spawn(async move { esub().attach(m).await });
+            let m = me.clone();
+            tokio::spawn(async move { highlights().attach(m).await });
             let m = me.clone();
             tokio::spawn(async move { m.refresh_moderation().await });
             me.start_live_poll();
@@ -1009,7 +1041,15 @@ impl HubListener for TwitchSource {
                         None => self.refresh_rewards(),
                     }
                 }
-                self.push_backlog(msg.clone());
+                {
+                    // one lock for both, so a raider's line cannot be named in between
+                    let mut s = self.st.lock().unwrap();
+                    if let Some(i) = s.raider_lines.iter().position(|i| msg["id"].as_str() == Some(i.as_str())) {
+                        s.raider_lines.remove(i);
+                        msg["raider"] = json!(true);
+                    }
+                    Self::push_backlog_locked(&mut s, msg.clone());
+                }
                 self.emit(json!({"type": "chat", "msg": msg}));
             }
             "USERNOTICE" => {
@@ -1080,5 +1120,28 @@ impl HubListener for TwitchSource {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod raider_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_raiders_line_is_marked_whichever_comes_first() {
+        let frames: Arc<Mutex<Vec<Value>>> = Default::default();
+        let f2 = frames.clone();
+        let src = TwitchSource::new("agu".into(), Arc::new(move |f| f2.lock().unwrap().push(f)));
+        let line = |id: &str| crate::twitch::vendor::irc::parse_irc_line(&format!("@id={id};user-id=5;display-name=Bob;tmi-sent-ts=1 :bob!bob@bob PRIVMSG #agu :hi"));
+        src.on_line(&line("m1"));
+        src.handle_raider("m1"); // named after the line
+        src.handle_raider("m2"); // and before it
+        src.on_line(&line("m2"));
+        src.on_line(&line("m3"));
+        let f = frames.lock().unwrap().clone();
+        assert_eq!(f.iter().map(|f| f["type"].as_str().unwrap()).collect::<Vec<_>>(), ["chat", "raider", "chat", "chat"]);
+        assert_eq!((&f[1]["msgId"], &f[2]["msg"]["raider"], f[3]["msg"].get("raider")), (&json!("m1"), &json!(true), None));
+        // a split opened later gets them marked too
+        assert_eq!(src.backlog().iter().map(|e| e["raider"] == true).collect::<Vec<_>>(), [true, true, false]);
     }
 }

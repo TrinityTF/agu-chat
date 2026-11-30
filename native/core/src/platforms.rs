@@ -54,6 +54,8 @@ pub trait Source: Send + Sync {
     fn stop(&self);
     /// The frames a NEW subscriber needs (usually one chatlog plus the latest conn).
     fn snapshot(&self) -> Vec<Frame>;
+    /// Look now whether a channel that is not live has gone live (Live Check); the answer shows in the conn frame.
+    fn check_live(self: Arc<Self>) {}
 }
 
 pub trait Accounts: Send + Sync {

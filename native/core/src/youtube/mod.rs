@@ -791,6 +791,16 @@ impl Source for YoutubeSource {
         let st = self.st.lock().unwrap();
         vec![chatlog_of(&self.src, &st), conn_frame(&st)]
     }
+
+    fn check_live(self: Arc<Self>) {
+        let idle = {
+            let st = self.st.lock().unwrap();
+            !st.stopped && !st.polling && st.chat.is_none()
+        };
+        if idle {
+            self.schedule(0);
+        }
+    }
 }
 
 #[cfg(test)]

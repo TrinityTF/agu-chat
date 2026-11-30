@@ -283,13 +283,30 @@ impl Session {
         })
     }
 
-    // ---- Rumble: Find stream -----------------------------------------------------------------------
+    // ---- Live Check --------------------------------------------------------------------------------
 
-    /// `{sk, page?}`: open the channel's live stream (`page`: its page, to choose from); a `find.webview` event follows.
+    /// `{sks, open?}`: look now at those channels that are not live -> `{said}`. A Rumble channel that waits for the
+    /// person (`open`, else the first) has its live stream opened: a `find.webview` event follows.
+    pub(super) async fn live_check(&self, args: &Value) -> Result<Value, String> {
+        let sks: Vec<&str> = args.get("sks").and_then(|s| s.as_array()).into_iter().flatten().filter_map(|s| s.as_str()).collect();
+        let mut lc = {
+            let st = self.inner.st.lock().unwrap();
+            let rows: Vec<_> = sks.iter().filter_map(|sk| Some((st.hub.source(sk)?, st.src.get(*sk).and_then(|d| serde_json::from_value(d.conn.clone()?).ok())))).collect();
+            agu_chat_model::stream_link::live_check(&rows)
+        };
+        if let Some(sk) = args.get("open").and_then(|s| s.as_str()) {
+            lc.open = Some(self.source_of(sk)?);
+        }
+        agu_chat_model::stream_link::run_live_check(&self.inner.bridge, &lc).await?;
+        Ok(json!({"said": lc.said()}))
+    }
+
+    // ---- Rumble: Live Check's page -----------------------------------------------------------------
+
+    /// `{sk}`: open the channel's page, to choose the live stream from; a `find.webview` event follows.
     pub(super) async fn rumble_find(&self, args: &Value) -> Result<Value, String> {
         let source = self.source_of(str_arg(args, "sk")?)?;
-        let page = args.get("page").and_then(|p| p.as_bool()).unwrap_or(false);
-        let r = self.relay(&source, "/api/rumble/find", Some("POST"), Some(json!({"page": page}))).await;
+        let r = self.relay(&source, "/api/rumble/find", Some("POST"), Some(json!({"page": true}))).await;
         if r.ok { Ok(json!({"ok": true})) } else { Err(post_json_error(&r)) }
     }
 

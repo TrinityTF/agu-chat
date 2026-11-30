@@ -290,7 +290,17 @@ impl AguBridge for Backend {
 
     fn api(&self, source: SourceRef, path: String, init: ApiInit) -> BoxFuture<'static, ApiResult> {
         let inner = self.inner.clone();
-        self.run(async move { inner.api.call(source, &path, init).await }, || ApiResult { status: 500, body: serde_json::json!({"error": "backend stopped"}) })
+        self.run(
+            async move {
+                // Live Check asks the running source, which only the relay knows
+                if path == "/api/live-check" {
+                    let found = inner.relay.check_live(&source);
+                    return ApiResult { status: if found { 200 } else { 404 }, body: serde_json::json!({"ok": found}) };
+                }
+                inner.api.call(source, &path, init).await
+            },
+            || ApiResult { status: 500, body: serde_json::json!({"error": "backend stopped"}) },
+        )
     }
 
     fn accounts_get(&self) -> BoxFuture<'static, AccountsState> {

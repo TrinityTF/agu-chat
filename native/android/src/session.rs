@@ -2054,6 +2054,7 @@ impl Session {
                 "card.comment.delete" => s.card_comment(&args, true).await,
                 "card.ignore" => s.card_ignore(&args).await,
                 "rumble.muted" => s.rumble_muted(&args).await,
+                "live.check" => s.live_check(&args).await,
                 "rumble.find" => s.rumble_find(&args).await,
                 "rumble.share" => s.rumble_share(&args).await,
                 "rumble.unmute" => s.rumble_unmute(&args).await,

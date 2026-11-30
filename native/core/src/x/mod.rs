@@ -818,6 +818,16 @@ impl Source for XSource {
         let st = self.st.lock().unwrap();
         vec![chatlog_of(&st), conn_frame(&st, !self.pinned.is_empty())]
     }
+
+    fn check_live(self: Arc<Self>) {
+        let idle = {
+            let st = self.st.lock().unwrap();
+            !st.stopped && !st.polling && st.chat.is_none()
+        };
+        if idle {
+            self.schedule(0);
+        }
+    }
 }
 
 #[cfg(test)]

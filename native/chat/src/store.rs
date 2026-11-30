@@ -441,6 +441,14 @@ impl ChatStore {
                     self.trim();
                 }
             }
+            // A line already here is a raider's.
+            "raider" => {
+                let id = val_str(f, "msgId");
+                return self.map_rows(|r| match &r.body {
+                    RowBody::Msg(m) if r.sk == sk && m.id == id && !m.raider => Some(with_body(r, RowBody::Msg(ChatMsg { raider: true, ..m.clone() }))),
+                    _ => None,
+                });
+            }
             "suspicioususer" => {
                 let uid = val_str(f, "userId");
                 let st = self.source_mut(sk).unwrap();

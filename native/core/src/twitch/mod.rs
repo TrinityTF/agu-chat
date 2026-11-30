@@ -2,6 +2,7 @@
 //!
 //!   reading   anonymous IRC (one shared socket, irc_hub.rs) + recent-messages history (backlog.rs)
 //!   mod feed  one EventSub session (eventsub.rs) for the channels the user moderates
+//!   raiders   the moderators' chat highlights (highlights.rs), with the twitch.tv session of web.rs
 //!   writing   Helix with the user's own token (routes.rs)
 //!   whispers  reserved `whisper:` channels, see whisper.rs
 //!   login     OAuth device code flow with Agu Chat's Public client id (auth.rs)
@@ -13,6 +14,7 @@ pub mod backlog;
 pub mod channel;
 pub mod eventsub;
 pub mod helix;
+pub mod highlights;
 pub mod http;
 pub mod hype_train;
 pub mod irc_hub;

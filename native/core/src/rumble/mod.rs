@@ -468,7 +468,7 @@ async fn pick_video(channel: &str, src: &RumbleSource, page_id: &str) -> Result<
 async fn route_find(req: RouteReq) -> Result<RouteRes, RouteError> {
     let Ok(key) = normalize_channel(&req.source.channel) else { return Ok(bad("That is not a Rumble channel.")) };
     let Some(src) = parse_rumble_source(&key).filter(|s| s.kind == "channel") else { return Ok(bad("That is not a Rumble channel.")) };
-    let Some(hook) = find::hook() else { return Ok(bad("Find stream is not available in this build.")) };
+    let Some(hook) = find::hook() else { return Ok(bad("Live Check can't open Rumble in this build.")) };
     let window = (hook.open)(find::start_url(&src, truthy(&req.body["page"])), src.id.clone());
     tokio::spawn(async move {
         let r = match window.await {
@@ -616,7 +616,7 @@ struct St {
     started: bool,
     resolved_once: bool, // until the first answer (or failure), the source is still "connecting"
     last_conn_json: String,
-    /// why the last video picked with Find stream was not taken
+    /// why the last video picked with Live Check was not taken
     pick_error: Option<String>,
 }
 
@@ -636,7 +636,7 @@ fn status_eq(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
     ["live", "chatId", "title", "watching", "error", "canModerate"].iter().all(|k| a.get(*k) == b.get(*k))
 }
 
-/// An error the user clears by opening the stream (Find stream).
+/// An error the user clears by opening the stream (Live Check).
 fn needs_pick(error: &str) -> bool {
     error == vendor::rumble::CHANNEL_BLOCKED || error == find::PICK_ENDED
 }
@@ -679,7 +679,7 @@ fn conn_frame(st: &St, connected: bool) -> Value {
             f["loggedOut"] = json!(true);
         }
         let blocked = needs_pick(&js_string(&s["error"]));
-        f["readOnlyReason"] = json!(if !connected { "Connect your Rumble account to chat.".to_string() } else if st.chat_disabled { js_str_or_empty(s.get("error")) } else if blocked { "Use Find stream to open this channel's live stream".to_string() } else { "Not live".to_string() });
+        f["readOnlyReason"] = json!(if !connected { "Connect your Rumble account to chat.".to_string() } else if st.chat_disabled { js_str_or_empty(s.get("error")) } else if blocked { "Use Live Check to open this channel's live stream".to_string() } else { "Not live".to_string() });
     }
     f
 }
@@ -1327,6 +1327,13 @@ impl Source for RumbleSource_ {
     fn snapshot(&self) -> Vec<Frame> {
         vec![self.chatlog_frame(), self.conn()]
     }
+
+    fn check_live(self: Arc<Self>) {
+        if !truthy(&self.st.lock().unwrap().status["live"]) {
+            let s = self.clone();
+            self.jobs.spawn(s.ensure_resolved());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1393,7 +1400,7 @@ mod tests {
         let mut st = test_st(status);
         let f = conn_frame(&st, true);
         assert_eq!((f["state"].as_str(), f["detail"].as_str()), (Some("unavailable"), Some(vendor::rumble::CHANNEL_BLOCKED)));
-        assert!(f["readOnlyReason"].as_str().unwrap().contains("Find stream"));
+        assert!(f["readOnlyReason"].as_str().unwrap().contains("Live Check"));
         // a picked video that was not taken says why
         st.pick_error = Some("nope".into());
         assert_eq!(conn_frame(&st, true)["detail"], "nope");

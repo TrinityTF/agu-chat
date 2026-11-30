@@ -173,9 +173,10 @@ impl AguApp {
         let _ = cx;
         let active = self.layout.active.clone();
         let n = self.layout.tabs.len();
-        let (id_a, id_b, id_c) = (id.to_string(), id.to_string(), id.to_string());
+        let (id_a, id_b, id_c, id_d) = (id.to_string(), id.to_string(), id.to_string(), id.to_string());
         vec![
             MenuEntry::Item(MenuItem::new("Rename tab", move |this, w, cx| this.start_rename(&id_a, w, cx))),
+            MenuEntry::Item(MenuItem::new("Live Check", move |this, _w, cx| this.tab_live_check(&id_d, cx))),
             // Only the selected tab can be closed, so a stray click never closes one you aren't looking at.
             MenuEntry::Item(
                 MenuItem::new("Close tab", move |this, _w, cx| this.close_tab(&id_b, cx))

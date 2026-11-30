@@ -420,6 +420,7 @@ fn twitch_msg_fields(o: &mut serde_json::Map<String, Value>, m: &ChatMsg, env: &
     o.insert("action".into(), json!(m.action));
     o.insert("firstMsg".into(), json!(m.first_msg));
     o.insert("returning".into(), json!(m.returning));
+    o.insert("raider".into(), json!(m.raider));
     o.insert("highlighted".into(), json!(m.msg_id.as_deref() == Some("highlighted-message")));
     let (d, note) = removed(m.deleted, m.deleted_note.as_ref(), Some("Deleted"));
     o.insert("deleted".into(), json!(d));
@@ -1133,6 +1134,11 @@ mod tests {
         assert_eq!(json_of(&st, &Env::default())["firstMsg"], true);
         st.apply(&sk, &json!({"type": "chat", "msg": {"id": "f2", "ts": 2, "user": {"id": "9", "login": "bob", "name": "Bob", "color": ""}, "text": "hi", "emotes": "", "badges": "", "returning": true}}));
         assert_eq!(json_of(&st, &Env::default())["returning"], true);
+        // Twitch names a raider's line after the line itself
+        assert_eq!(json_of(&st, &Env::default())["raider"], false);
+        assert!(st.apply(&sk, &json!({"type": "raider", "msgId": "f2"})));
+        assert_eq!(json_of(&st, &Env::default())["raider"], true);
+        assert!(!st.apply(&sk, &json!({"type": "raider", "msgId": "nobody"})));
     }
 
     #[test]

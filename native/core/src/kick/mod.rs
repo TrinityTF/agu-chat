@@ -1158,6 +1158,25 @@ impl Source for KickSource {
         let st = self.st.lock().unwrap();
         vec![chatlog_frame(&st), conn_frame(&st)]
     }
+
+    fn check_live(self: Arc<Self>) {
+        let waiting = {
+            let mut st = self.st.lock().unwrap();
+            if st.stopped {
+                return;
+            }
+            // not connected and waiting for its next try: that try is now
+            let waiting = st.reconnect_pending || st.phase == "unavailable";
+            st.reconnect_pending = false;
+            waiting
+        };
+        if waiting {
+            self.retry_later(0);
+        } else {
+            let s = self.clone();
+            self.jobs.spawn(async move { s.refresh_status().await });
+        }
+    }
 }
 
 /// The pure half of `dress_badges`: a channel subscriber badge without a picture gets the channel's art for its

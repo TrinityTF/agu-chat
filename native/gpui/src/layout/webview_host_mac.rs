@@ -60,7 +60,7 @@ pub struct Spec {
 
 const WIDTH: f32 = 520.;
 const HEIGHT: f32 = 760.;
-/// The width of a page the user browses (Find stream).
+/// The width of a page the user browses (Live Check).
 const WIDE: f32 = 1000.;
 
 const MUTE_JS: &str = "(function(){function m(){document.querySelectorAll('video,audio').forEach(function(e){if(!e.muted){e.muted=true;}});}setInterval(m,250);})();";

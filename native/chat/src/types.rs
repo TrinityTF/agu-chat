@@ -55,6 +55,8 @@ lenient! {
         /// why it went, shown after it: "Timed out (30s)", "Banned", "Deleted"
         pub deleted_note: Option<String>,
         pub returning: bool,
+        /// came with a raid, within its first minutes (Twitch tells moderators)
+        pub raider: bool,
         pub pin: Option<PinInfo>,
     }
 }

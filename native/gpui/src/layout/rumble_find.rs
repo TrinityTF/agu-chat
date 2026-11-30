@@ -1,4 +1,4 @@
-//! The "Find stream" window: a Rumble channel's own page in Microsoft Edge WebView2 (through the `wry` crate), where
+//! The "Live Check" window for Rumble: a Rumble channel's own page in Microsoft Edge WebView2 (through the `wry` crate), where
 //! the user opens the channel's live stream. The app takes the address of the video page they opened (on `/live`, the
 //! address the page gives for itself) and closes the window; it reads nothing else in the page and clicks nothing. If
 //! Rumble shows a check, the user answers it, and the web view's own profile (`<data>/webview-rumble-find`) keeps it for next time, like any
@@ -28,7 +28,7 @@ const POLL_MS: u32 = 200;
 const TIMER_ID: usize = 1;
 const W: i32 = 1000;
 const H: i32 = 760;
-const MISSING_RUNTIME: &str = "Find stream needs Microsoft Edge WebView2, which could not be started. Install the WebView2 Runtime from microsoft.com/edge/webview2 and try again.";
+const MISSING_RUNTIME: &str = "Live Check needs Microsoft Edge WebView2, which could not be started. Install the WebView2 Runtime from microsoft.com/edge/webview2 and try again.";
 
 type Reply = oneshot::Sender<Result<String, String>>;
 
@@ -45,7 +45,7 @@ fn profile_dir() -> PathBuf {
     agu_chat_core::default_data_dir().join("webview-rumble-find")
 }
 
-/// Hook the core's Find stream up to this window. Called once, with the real backend.
+/// Hook the core's Live Check up to this window. Called once, with the real backend.
 pub fn install(cx: &mut App) {
     let (tx, mut rx) = mpsc::unbounded::<Req>();
     find::set_find_hook(FindHook {
@@ -135,7 +135,7 @@ fn open(req: Req) {
     let title = HSTRING::from(find::window_title(&req.name));
     let hwnd = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), class, &title, WS_OVERLAPPEDWINDOW, x, y, W, H, None, None, instance(), None) };
     let Ok(hwnd) = hwnd else {
-        let _ = req.reply.send(Err("Could not open the Find stream window.".into()));
+        let _ = req.reply.send(Err("Could not open the Live Check window.".into()));
         return;
     };
     // size in device pixels for this monitor's scale

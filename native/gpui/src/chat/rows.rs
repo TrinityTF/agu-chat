@@ -702,6 +702,9 @@ fn row_highlight(msg: &ChatMsg, mentions_me: bool, susp: Option<&str>, rule: Opt
         let (bar, bg) = rule_style(r);
         return Highlight { bar: Some(bar), bg: Some(bg), label: None };
     }
+    if msg.raider {
+        return h((0x6d, 0xd1, 0x26), (109, 209, 38, 0.12), if msg.first_msg { "FIRST MESSAGE FROM RAIDER" } else { "RAIDER" }, theme::GREEN_300);
+    }
     if msg.first_msg {
         // tint closer to twitch.tv's first-message row (was .08, which read too dark)
         return h((0x91, 0x47, 0xff), (145, 71, 255, 0.18), "FIRST MESSAGE", theme::PURPLE_300);

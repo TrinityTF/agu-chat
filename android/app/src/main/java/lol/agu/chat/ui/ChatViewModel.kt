@@ -98,7 +98,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** The updater as the Settings screen shows it. */
     var updater by mutableStateOf(UpdaterInfo())
         private set
-    /** The Find stream screen the core asked for, or null. */
+    /** The Live Check screen for Rumble the core asked for, or null. */
     var findRequest by mutableStateOf<FindRequest?>(null)
         private set
     /** What to say once, from outside a screen's own snackbar (a shared link). */
@@ -849,7 +849,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun termsAdd(sk: String, text: String): JsonObject? = callObj("terms.add") { put("sk", sk); put("text", text) }
     suspend fun termsRemove(sk: String, id: String): JsonObject? = callObj("terms.remove") { put("sk", sk); put("id", id) }
 
-    // ---- Rumble: Find stream ---------------------------------------------------------------------
+    // ---- Live Check ------------------------------------------------------------------------------
 
     /** A Rumble channel whose live stream the person can open for the app (not one video). */
     fun canFindStream(ch: ChannelRef): Boolean = ch.platform == "rumble" && !Regex("^(embed/)?v[0-9a-z]{4,}$", RegexOption.IGNORE_CASE).matches(ch.channel)
@@ -857,10 +857,24 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** Rumble doesn't say whether this channel is live: the person has to open its stream. */
     fun needsFindStream(ch: ChannelRef): Boolean = canFindStream(ch) && conns[ch.sk()]?.let { it.state == "unavailable" && it.live != true } == true
 
-    /** Open the channel's live stream ([page]: its page, to choose from); the core answers with a `find.webview` event, and the outcome shows in the channel's status. */
-    fun findStream(sk: String, page: Boolean = false) {
+    /**
+     * Look now at the tab's channels that are not live; the answers show in each channel's status. A Rumble channel that
+     * waits for the person ([open], else the first) has its live stream opened: the core answers with a `find.webview` event.
+     */
+    fun liveCheck(tab: Tab, open: String? = null) {
         viewModelScope.launch {
-            try { Core.call("rumble.find", buildJsonObject { put("sk", sk); put("page", page) }) } catch (e: CoreError) { notice = e.message ?: "Find stream did not open" }
+            try {
+                val sks = JsonArray(tab.channels.filter { !it.isWhisper() }.map { JsonPrimitive(it.sk()) })
+                val o = Core.call("live.check", buildJsonObject { put("sks", sks); if (open != null) put("open", open) }) as? JsonObject
+                notice = o?.get("said")?.jsonPrimitive?.contentOrNull ?: "Checking"
+            } catch (e: CoreError) { notice = e.message ?: "Live Check did not work" }
+        }
+    }
+
+    /** Open the channel's page to choose its live stream from; the outcome shows in the channel's status. */
+    fun chooseStream(sk: String) {
+        viewModelScope.launch {
+            try { Core.call("rumble.find", buildJsonObject { put("sk", sk) }) } catch (e: CoreError) { notice = e.message ?: "Rumble did not open" }
         }
     }
 

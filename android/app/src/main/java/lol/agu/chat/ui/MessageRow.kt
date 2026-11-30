@@ -90,6 +90,8 @@ private val EventPurple = Color(0xFFAD46FF)
 private val AccentSoft = Color(0xFFA970FF)
 private val FirstPurple = Color(0xFF9147FF)
 private val FirstLabel = Color(0xFFDAB2FF)
+private val RaiderGreen = Color(0xFF6DD126)
+private val RaiderLabel = Color(0xFF7BF1A8)
 private val ReturnBlue = Color(0xFF2B8FEF)
 private val ReturnLabel = Color(0xFF74D4FF)
 private val SlateBar = Color(0xFF64748B)
@@ -405,6 +407,7 @@ private fun lookOf(row: Row): RowLook {
     return when {
         row.mention -> RowLook(MentionRed, MentionRed.copy(alpha = 0.12f), "MENTIONS YOU", MentionLabel)
         rule != null -> RowLook(rule.first, rule.first.copy(alpha = rule.second))
+        row.raider -> RowLook(RaiderGreen, RaiderGreen.copy(alpha = 0.12f), if (row.firstMsg) "FIRST MESSAGE FROM RAIDER" else "RAIDER", RaiderLabel)
         row.firstMsg -> RowLook(FirstPurple, FirstPurple.copy(alpha = 0.18f), "FIRST MESSAGE", FirstLabel)
         row.returning -> RowLook(ReturnBlue, ReturnBlue.copy(alpha = 0.08f), "RETURNING CHATTER", ReturnLabel)
         row.highlighted -> RowLook(null, EventPurple.copy(alpha = 0.10f))
@@ -668,7 +671,7 @@ private fun NoticeRow(row: Row, d: Display, frame: Modifier, showMark: Boolean, 
 }
 
 /** The chat line under a notice: the row itself read as a message (its own sentence is shown above). */
-private fun noticeLine(row: Row): Row = row.copy(kind = "msg", system = null, notice = null, event = null, firstMsg = false, returning = false)
+private fun noticeLine(row: Row): Row = row.copy(kind = "msg", system = null, notice = null, event = null, firstMsg = false, returning = false, raider = false)
 
 /** A small icon for a notice: a star (sub), a crown (Prime), a gift, a coin (Super Chat). */
 @Composable

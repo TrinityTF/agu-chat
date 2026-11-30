@@ -56,7 +56,7 @@ private const val PAGE_ADDRESS_JS = "(function(){var l=document.querySelector('l
 private fun isVideo(url: String?) = url != null && videoPage.matches(url)
 
 /**
- * Find stream: a Rumble channel's own page, where the person opens the live stream. The app takes the address of the
+ * Live Check on Rumble: a Rumble channel's own page, where the person opens the live stream. The app takes the address of the
  * video they opened (on /live, the address the page gives for itself) and closes the screen; nothing else in the page
  * is read and nothing is clicked. If Rumble shows a check it is the person's to answer.
  */
@@ -143,7 +143,7 @@ fun FindStreamScreen(request: FindRequest, vm: ChatViewModel) {
                 modifier = Modifier.clip(CircleShape).clickable { vm.findAnswer(request, null) }.padding(horizontal = 16.dp, vertical = 2.dp),
             )
             Column(Modifier.weight(1f)) {
-                Text("Find stream", color = AguColors.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text("Live Check", color = AguColors.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text("Open ${request.name}'s live stream to read its chat", color = AguColors.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

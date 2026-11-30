@@ -29,7 +29,7 @@ use crate::util::Listeners;
 const SECRET_KEY: &str = "twitch_web";
 const GQL_URL: &str = "https://gql.twitch.tv/gql";
 /// The public client id twitch.tv's own web page uses.
-const WEB_CLIENT_ID: &str = "kimne78kx3ncx6brgo4mv6wki5h1ko";
+pub(super) const WEB_CLIENT_ID: &str = "kimne78kx3ncx6brgo4mv6wki5h1ko";
 pub const EXPIRED_MESSAGE: &str = "Your twitch.tv session expired, log in to Twitch again";
 pub const INTEGRITY_MESSAGE: &str = "Twitch asks for its own browser check before it shows this, so it is not available here.";
 pub const COMMENT_MAX_CHARS: usize = 500;
@@ -535,6 +535,11 @@ pub fn is_signed_in() -> bool {
 
 fn session() -> Option<Arc<Record>> {
     st().record.clone()
+}
+
+/// The session's token and user id, for `highlights.rs`. Secret: never printed.
+pub(super) fn session_token() -> Option<(String, String)> {
+    session().filter(|r| !r.user_id.is_empty()).map(|r| (r.auth_token.clone(), r.user_id.clone()))
 }
 
 /// The state Settings and the card read: signed in as whom, whether that is the Twitch account of the app, and

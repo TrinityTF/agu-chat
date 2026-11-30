@@ -319,10 +319,8 @@ private fun Chats(vm: ChatViewModel, onAccounts: () -> Unit, onSettings: () -> U
                 SheetItem("Channels…") { changing = tab; tabMenu = null }
                 if (!tab.whisperOnly) SheetItem("Reload emotes") { vm.reloadEmotes(tab); tabMenu = null }
                 for (ch in tab.channels) if (!ch.isWhisper()) SheetItem("Stream link: ${ch.label()}") { vm.openStream(ch); tabMenu = null }
-                for (ch in tab.channels) if (vm.canFindStream(ch)) {
-                    SheetItem("Find stream: ${ch.label()}") { vm.findStream(ch.sk()); tabMenu = null }
-                    SheetItem("Choose stream: ${ch.label()}") { vm.findStream(ch.sk(), page = true); tabMenu = null }
-                }
+                if (!tab.whisperOnly) SheetItem("Live Check") { vm.liveCheck(tab); tabMenu = null }
+                for (ch in tab.channels) if (vm.canFindStream(ch)) SheetItem("Choose stream: ${ch.label()}") { vm.chooseStream(ch.sk()); tabMenu = null }
                 if (tab.channels.size > 1) for (ch in tab.channels) {
                     SheetItem("Remove ${ch.label()}") { vm.removeChannel(tab, ch); tabMenu = null }
                 }
@@ -715,6 +713,10 @@ private fun StatusBar(vm: ChatViewModel, tab: Tab, lines: List<Pair<String, Stri
                 if (d.isNotEmpty() && !d.equals(state, true) && !(state == "Offline" && d.equals("Not live", true))) Text(d, color = AguColors.Muted, fontSize = 12.sp)
             }
         }
+        // a channel that only waits for a stream can be looked at now (Rumble's own bar is below)
+        if (tab.channels.none { vm.needsFindStream(it) }) Box(Modifier.height(36.dp).clip(RoundedCornerShape(8.dp)).clickable { vm.liveCheck(tab) }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+            Text("Live Check", color = AguColors.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
         Box(Modifier.size(36.dp).clip(CircleShape).clickable { vm.foldStatus(!folded) }, contentAlignment = Alignment.Center) {
             Chevron(up = !folded, color = AguColors.Muted, sizeDp = 16)
         }
@@ -724,7 +726,7 @@ private fun StatusBar(vm: ChatViewModel, tab: Tab, lines: List<Pair<String, Stri
     }
 }
 
-/** The way to a Rumble channel's chat: the person opens its live stream. It stays when the status bar is folded or closed. */
+/** Live Check for a tab with a Rumble channel that waits for the person to open its live stream. It stays when the status bar is folded or closed. */
 @Composable
 private fun FindStreamBar(name: String?, detail: String?, onClick: () -> Unit) {
     // what went wrong with the last pick (it ended, another channel's video); the general reason is in the status bar
@@ -732,7 +734,7 @@ private fun FindStreamBar(name: String?, detail: String?, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().background(AguColors.Surface).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         PlatformLogo("rumble", 14.dp)
         Column(Modifier.padding(start = 10.dp)) {
-            Text(if (name == null) "Find the Rumble stream" else "Find $name's Rumble stream", color = AguColors.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (name == null) "Live Check" else "Live Check: $name", color = AguColors.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             if (why != null) Text(why, color = AguColors.Muted, fontSize = 12.sp)
         }
     }
@@ -837,7 +839,7 @@ private fun ChatList(vm: ChatViewModel, tab: Tab, jump: Jump?, onLongPress: (Row
             Triple(if (merged) "${if (ch.isWhisper()) "Whisper" else platformLabel(ch.platform)}: $label" else label, conn.detail, ch.sk())
         }
         StatusBar(vm, tab, lines.map { (label, detail, _) -> label to detail })
-        for (ch in tab.channels) if (vm.needsFindStream(ch)) FindStreamBar(if (tab.channels.count { vm.needsFindStream(it) } > 1) ch.label() else null, vm.conns[ch.sk()]?.detail) { vm.findStream(ch.sk()) }
+        for (ch in tab.channels) if (vm.needsFindStream(ch)) FindStreamBar(if (tab.channels.count { vm.needsFindStream(it) } > 1) ch.label() else null, vm.conns[ch.sk()]?.detail) { vm.liveCheck(tab, ch.sk()) }
     Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(Modifier.fillMaxSize(), state) {
             items(rows, key = { it.key }) { row ->
