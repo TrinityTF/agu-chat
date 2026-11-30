@@ -1,8 +1,8 @@
 //! Find stream: which live video a Rumble channel's chat belongs to, picked by the user.
 //!
 //! Rumble answers channel pages with a bot check to every app, so a channel's name does not lead to its current
-//! stream. The user can: the app shows the channel's page in an ordinary web view, the user taps the live stream, and
-//! the app takes the address of the video they opened. Nothing in the page is read, clicked or scripted, and nothing
+//! stream. The user can: the app shows the channel's `/live` address (Rumble sends a browser on to the current stream)
+//! or its page in an ordinary web view the user opened, and takes the address of the video they end up on. Nothing in the page is read, clicked or scripted, and nothing
 //! gets past a check; whatever the page asks is for the user.
 //!
 //! The picked video stays attached to the channel (in memory and in `<data>/rumble-picks.json`) until it has not been
@@ -15,7 +15,7 @@ use futures_util::future::BoxFuture;
 use regex::Regex;
 use serde_json::{json, Value};
 
-use super::vendor::rumble::{Resolved, RumbleSource};
+use super::vendor::rumble::{rumble_source_url, Resolved, RumbleSource};
 use crate::util::now_ms;
 
 /// A pick that has not been live for this long is forgotten.
@@ -28,6 +28,13 @@ pub type FindFuture = BoxFuture<'static, Result<String, String>>;
 pub struct FindHook {
     /// Show `(url, channel name)` in a web view; resolves when the user opened a video there or closed it.
     pub open: Arc<dyn Fn(String, String) -> FindFuture + Send + Sync>,
+}
+
+/// The page Find stream opens: the channel's `/live` address, which goes to its current stream, or (`page`) the channel's
+/// own page to choose from. `/live` is only known to work for `c/` channels.
+pub fn start_url(src: &RumbleSource, page: bool) -> String {
+    let url = rumble_source_url(src);
+    if page || src.space.as_deref() != Some("c") { url } else { format!("{url}/live") }
 }
 
 /// The window's title, which says what to do in it.
@@ -89,7 +96,7 @@ pub fn same_name(name: &str, author_url: &str) -> bool {
 
 /// What the user reads when the picked video is over (or was never live).
 pub const PICK_ENDED: &str = "The stream you picked isn't live any more. Use Find stream to open the new one.";
-pub const PICK_NOT_LIVE: &str = "That video isn't live. Use Find stream and open the live one.";
+pub const PICK_NOT_LIVE: &str = "That video isn't live, so the channel may be offline. Use Find stream again once it is live.";
 
 /// Why a picked video can not be this channel's chat, if it can't.
 pub fn pick_problem(src: &RumbleSource, res: &Resolved) -> Option<String> {
@@ -217,6 +224,15 @@ mod tests {
         ] {
             assert_eq!(v(u), None, "{u}");
         }
+    }
+
+    #[test]
+    fn find_stream_starts_at_the_live_address() {
+        assert_eq!(start_url(&src("c", "agu"), false), "https://rumble.com/c/agu/live");
+        assert_eq!(start_url(&src("c", "agu"), true), "https://rumble.com/c/agu");
+        assert_eq!(start_url(&src("user", "agu"), false), "https://rumble.com/user/agu");
+        // the address it starts on is not a video itself
+        assert_eq!(video_of("https://rumble.com/c/agu/live"), None);
     }
 
     #[test]

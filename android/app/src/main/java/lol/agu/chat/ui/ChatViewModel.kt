@@ -857,10 +857,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** Rumble doesn't say whether this channel is live: the person has to open its stream. */
     fun needsFindStream(ch: ChannelRef): Boolean = canFindStream(ch) && conns[ch.sk()]?.let { it.state == "unavailable" && it.live != true } == true
 
-    /** Show the channel's page; the core answers with a `find.webview` event, and the outcome shows in the channel's status. */
-    fun findStream(sk: String) {
+    /** Open the channel's live stream ([page]: its page, to choose from); the core answers with a `find.webview` event, and the outcome shows in the channel's status. */
+    fun findStream(sk: String, page: Boolean = false) {
         viewModelScope.launch {
-            try { Core.call("rumble.find", buildJsonObject { put("sk", sk) }) } catch (e: CoreError) { notice = e.message ?: "Find stream did not open" }
+            try { Core.call("rumble.find", buildJsonObject { put("sk", sk); put("page", page) }) } catch (e: CoreError) { notice = e.message ?: "Find stream did not open" }
         }
     }
 

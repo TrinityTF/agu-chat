@@ -285,10 +285,11 @@ impl Session {
 
     // ---- Rumble: Find stream -----------------------------------------------------------------------
 
-    /// `{sk}`: show the channel's page so the person can open its live stream (a `find.webview` event follows).
+    /// `{sk, page?}`: open the channel's live stream (`page`: its page, to choose from); a `find.webview` event follows.
     pub(super) async fn rumble_find(&self, args: &Value) -> Result<Value, String> {
         let source = self.source_of(str_arg(args, "sk")?)?;
-        let r = self.relay(&source, "/api/rumble/find", Some("POST"), None).await;
+        let page = args.get("page").and_then(|p| p.as_bool()).unwrap_or(false);
+        let r = self.relay(&source, "/api/rumble/find", Some("POST"), Some(json!({"page": page}))).await;
         if r.ok { Ok(json!({"ok": true})) } else { Err(post_json_error(&r)) }
     }
 

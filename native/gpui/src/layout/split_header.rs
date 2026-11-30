@@ -264,7 +264,7 @@ impl AguApp {
                     .text_color(c(theme::WHITE))
                     .hover(|s| s.opacity(0.85))
                     .tooltip(tip(format!("Rumble {}: {why}", short_name(&src))))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _w, cx| this.find_stream(src.clone(), cx)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _w, cx| this.find_stream(src.clone(), false, cx)))
                     .child("Find stream"),
             );
         }
@@ -375,8 +375,9 @@ impl AguApp {
                 out.push(MenuEntry::Item(MenuItem::new("Stream link", move |this, _w, _cx| this.bridge.open_external(url.clone()))));
             }
             if can_find_stream(s) {
-                let src = (*s).clone();
-                out.push(MenuEntry::Item(MenuItem::new("Find stream\u{2026}", move |this, _w, cx| this.find_stream(src.clone(), cx))));
+                let (src, src2) = ((*s).clone(), (*s).clone());
+                out.push(MenuEntry::Item(MenuItem::new("Find stream\u{2026}", move |this, _w, cx| this.find_stream(src.clone(), false, cx))));
+                out.push(MenuEntry::Item(MenuItem::new("Choose stream on the channel page\u{2026}", move |this, _w, cx| this.find_stream(src2.clone(), true, cx))));
             }
             out.push(MenuEntry::Item(MenuItem::new("Remove from this split", move |this, _w, cx| this.remove_source(&t3, &l3, &k3, cx)).danger()));
         }
@@ -409,17 +410,19 @@ impl AguApp {
             MenuEntry::Item(MenuItem::new("Close split", move |this, _w, cx| this.close_leaf(&t3, &l3, cx)).hint(close_key).danger()),
         ];
         if let Some(src) = find {
-            out.insert(1, MenuEntry::Item(MenuItem::new("Find Rumble stream\u{2026}", move |this, _w, cx| this.find_stream(src.clone(), cx))));
+            let src2 = src.clone();
+            out.insert(1, MenuEntry::Item(MenuItem::new("Find Rumble stream\u{2026}", move |this, _w, cx| this.find_stream(src.clone(), false, cx))));
+            out.insert(2, MenuEntry::Item(MenuItem::new("Choose Rumble stream on the channel page\u{2026}", move |this, _w, cx| this.find_stream(src2.clone(), true, cx))));
         }
         out
     }
 
-    /// Show the Rumble channel's page so the user can open its live stream (core: rumble::find); what came of it shows
-    /// in the channel's status.
-    pub fn find_stream(&mut self, source: SourceRef, cx: &mut Context<Self>) {
+    /// Open the Rumble channel's live stream (`page`: its page, to choose from) so the app learns which video it is
+    /// (core: rumble::find); what came of it shows in the channel's status.
+    pub fn find_stream(&mut self, source: SourceRef, page: bool, cx: &mut Context<Self>) {
         let bridge = self.bridge.clone();
         cx.spawn(async move |_this, _cx| {
-            let _ = agu_chat_model::mod_caps::relay_api(&bridge, &source, "/api/rumble/find", Some("POST"), None).await;
+            let _ = agu_chat_model::mod_caps::relay_api(&bridge, &source, "/api/rumble/find", Some("POST"), Some(serde_json::json!({ "page": page }))).await;
         })
         .detach();
     }

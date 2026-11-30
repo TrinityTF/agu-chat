@@ -319,7 +319,10 @@ private fun Chats(vm: ChatViewModel, onAccounts: () -> Unit, onSettings: () -> U
                 SheetItem("Channels…") { changing = tab; tabMenu = null }
                 if (!tab.whisperOnly) SheetItem("Reload emotes") { vm.reloadEmotes(tab); tabMenu = null }
                 for (ch in tab.channels) if (!ch.isWhisper()) SheetItem("Stream link: ${ch.label()}") { vm.openStream(ch); tabMenu = null }
-                for (ch in tab.channels) if (vm.canFindStream(ch)) SheetItem("Find stream: ${ch.label()}") { vm.findStream(ch.sk()); tabMenu = null }
+                for (ch in tab.channels) if (vm.canFindStream(ch)) {
+                    SheetItem("Find stream: ${ch.label()}") { vm.findStream(ch.sk()); tabMenu = null }
+                    SheetItem("Choose stream: ${ch.label()}") { vm.findStream(ch.sk(), page = true); tabMenu = null }
+                }
                 if (tab.channels.size > 1) for (ch in tab.channels) {
                     SheetItem("Remove ${ch.label()}") { vm.removeChannel(tab, ch); tabMenu = null }
                 }

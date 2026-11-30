@@ -463,13 +463,13 @@ async fn pick_video(channel: &str, src: &RumbleSource, page_id: &str) -> Result<
     Ok(())
 }
 
-/// POST /api/rumble/find: show the channel's page so the user can open its live stream. Answers at once; the outcome
-/// shows in the channel's conn frame.
+/// POST /api/rumble/find `{page?}`: show the channel's live stream address (`page`: the channel's page) so the user ends
+/// up on its live stream. Answers at once; the outcome shows in the channel's conn frame.
 async fn route_find(req: RouteReq) -> Result<RouteRes, RouteError> {
     let Ok(key) = normalize_channel(&req.source.channel) else { return Ok(bad("That is not a Rumble channel.")) };
     let Some(src) = parse_rumble_source(&key).filter(|s| s.kind == "channel") else { return Ok(bad("That is not a Rumble channel.")) };
     let Some(hook) = find::hook() else { return Ok(bad("Find stream is not available in this build.")) };
-    let window = (hook.open)(rumble_source_url(&src), src.id.clone());
+    let window = (hook.open)(find::start_url(&src, truthy(&req.body["page"])), src.id.clone());
     tokio::spawn(async move {
         let r = match window.await {
             Ok(url) => match find::video_of(&url) {
