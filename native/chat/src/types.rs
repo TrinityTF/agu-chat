@@ -228,6 +228,8 @@ pub enum RowBody {
     Kick(KickMsg),
     YouTube(YouTubeMsg),
     X(XMsg),
+    /// the line before the first message of a day (`days::with_days` puts it in a shown list; never in a store)
+    Day(String),
 }
 
 /// One line of the message list. `sk` is the source key `${platform}:${channel}`.

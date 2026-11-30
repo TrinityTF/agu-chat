@@ -113,6 +113,11 @@ impl Element for ImageBox {
     }
 }
 
+/// The height of a day separator.
+pub(super) fn day_row_h(base: f32) -> f32 {
+    (base * 0.85 * LINE_HEIGHT).ceil() + 6.0
+}
+
 impl ChatPane {
     // ---- inline flow with this pane's handlers ---------------------------------------------------------
 
@@ -505,6 +510,28 @@ impl ChatPane {
         d.child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(SharedString::from(f.text.clone()))).into_any_element()
     }
 
+    /// A day separator: the date between two thin lines. `row_metrics` gives it the same height.
+    fn day_el(&mut self, key: &str, label: &str, base: f32) -> AnyElement {
+        let fs = base * 0.85;
+        let line = || div().flex_1().h(px(1.)).bg(token_a(theme::SLATE_500, 0.35));
+        div()
+            .id(eid("day-", key))
+            .w_full()
+            .flex_none()
+            .h(px(day_row_h(base)))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(8.))
+            .text_size(px(fs))
+            .line_height(px(fs * LINE_HEIGHT))
+            .text_color(c(theme::FAINT))
+            .child(line())
+            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(SharedString::from(label.to_string())))
+            .child(line())
+            .into_any_element()
+    }
+
     fn automod_el(&mut self, key: &str, a: &AutomodSpec, cx: &mut Context<Self>) -> AnyElement {
         let hs = a.base * 0.92;
         let mut d = div()
@@ -618,6 +645,7 @@ impl ChatPane {
             BuiltRow::Notice(n) => self.notice_el(key, n, cx),
             BuiltRow::Feed(f) => self.feed_el(key, f),
             BuiltRow::Automod(a) => self.automod_el(key, a, cx),
+            BuiltRow::Day(label, base) => self.day_el(key, label, *base),
         }
     }
 
@@ -1074,7 +1102,7 @@ impl ChatPane {
         if !self.search_open {
             return None;
         }
-        let n_rows = self.shown.len();
+        let n_rows = self.shown.iter().filter(|s| !agu_chat_model::days::is_day(&s.row)).count();
         let q = super::search::parse_search(&self.query);
         let filtering = !super::search::is_empty_query(&q);
         let count = if filtering { format!("{} {}", n_rows, if n_rows == 1 { "match" } else { "matches" }) } else { format!("{} messages", self.store.rows().len()) };

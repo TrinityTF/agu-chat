@@ -40,7 +40,7 @@ pub fn row_author_names(r: &Row) -> Option<[String; 2]> {
         RowBody::YouTube(m) => [lc(&m.user.name).trim_start_matches('@').to_string(), lc(&m.user.name)],
         RowBody::Notice(n) => [lc(&n.user.login), lc(&n.user.name)],
         RowBody::Automod(h) => [lc(&h.user.login), lc(&h.user.name)],
-        RowBody::ModFeed(_) => return None,
+        RowBody::ModFeed(_) | RowBody::Day(_) => return None,
     })
 }
 
@@ -53,6 +53,7 @@ pub fn row_text(r: &Row) -> String {
         RowBody::X(m) => m.text.clone(),
         RowBody::Notice(n) => [n.system.as_str(), n.text.as_str()].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" "),
         RowBody::ModFeed(f) => f.text.clone(),
+        RowBody::Day(label) => label.clone(),
         RowBody::Automod(h) => h.text.clone(),
     }
 }

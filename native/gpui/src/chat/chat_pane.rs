@@ -1709,7 +1709,7 @@ impl ChatPane {
 
     // ---- the shown list ---------------------------------------------------------------------------------
 
-    /// Rows after the event toggles, deleted-message hiding, ignores and search.
+    /// Rows after the event toggles, deleted-message hiding, ignores and search, with the day separators.
     fn compute_shown(&mut self) -> Vec<RowRef> {
         let visible = agu_chat_model::shown::visible_rows(self.store.rows(), &self.settings);
         let mut shown = filter_ignored(&visible, &self.ignores, &mut self.ignore_cache);
@@ -1719,7 +1719,7 @@ impl ChatPane {
                 shown.retain(|r| match_row(r, &q));
             }
         }
-        shown
+        agu_chat_model::days::with_days(shown, agu_chat_model::pins::now_ms())
     }
 
     pub(super) fn frozen(&self) -> bool {
@@ -1976,8 +1976,8 @@ impl ChatPane {
             Some(p) => p,
             None => &[],
         };
-        let base = self.shown.iter().rev().take_while(|s| s.row.ord > self.pause_mark).count();
-        let extra = if rows.is_empty() { 0 } else { rows.iter().rev().take_while(|r| r.ord > self.pause_mark).count() };
+        let base = self.shown.iter().rev().filter(|s| !agu_chat_model::days::is_day(&s.row)).take_while(|s| s.row.ord > self.pause_mark).count();
+        let extra = if rows.is_empty() { 0 } else { rows.iter().rev().filter(|r| !agu_chat_model::days::is_day(r)).take_while(|r| r.ord > self.pause_mark).count() };
         if self.pending_rows.is_some() { extra } else { base }
     }
 
@@ -2699,6 +2699,7 @@ impl ChatPane {
                 let line = n.line.as_ref().map(|f| frame_h(f, width - 3.0, window, cx)).unwrap_or(0.0);
                 ItemMetrics { h: h + line, mt: 0.0, mb: 0.0 }
             }
+            BuiltRow::Day(_, base) => ItemMetrics { h: super::pane_render::day_row_h(*base), mt: 0.0, mb: 0.0 },
             BuiltRow::Feed(f) => ItemMetrics { h: 2.0 + fl(f.base * 0.9 * LINE_HEIGHT), mt: 0.0, mb: 0.0 },
             BuiltRow::Automod(a) => {
                 // py-1 + header line (the chip makes it 18.5) + body + the buttons / resolved line. The header is a
@@ -2792,6 +2793,7 @@ impl ChatPane {
                 Some(notice_row(row, n, &ctx, &env, seen.as_ref(), line))
             }
             RowBody::ModFeed(f) => Some(feed_row(f, &ctx)),
+            RowBody::Day(label) => Some(BuiltRow::Day(label.clone(), rs.font_size)),
             RowBody::Automod(h) => {
                 // the held message drawn as the chat line it would be: badges and colour from the user's last line
                 let env = self.envs.get(&row.sk)?.clone();

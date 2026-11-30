@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row as LayoutRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -423,6 +424,7 @@ fun MessageRow(
     onReplyNotice: ((Row) -> Unit)? = null,
 ) {
     val d = LocalDisplay.current
+    if (row.kind == "day") return DayRow(row.system.orEmpty(), d)
     val longPress by rememberUpdatedState(onLongPress)
     var tip by remember { mutableStateOf<Tip?>(null) }
     val alt = d.alternateRows && row.ord % 2L == 1L
@@ -454,6 +456,16 @@ private fun isPlainLine(row: Row) = row.kind != "modfeed" && row.kind != "automo
 
 /** One mod button's square, in dp (it sets the height of the line it sits on). */
 private const val ModBtnDp = 26f
+
+/** A day separator: the date between two thin lines. */
+@Composable
+private fun DayRow(label: String, d: Display) {
+    LayoutRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).height(1.dp).background(Color(0x5962748E)))
+        Text(label, color = Faint, fontSize = (d.bodySp * 0.85f).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.weight(1f).height(1.dp).background(Color(0x5962748E)))
+    }
+}
 
 @Composable
 private fun RowContent(row: Row, d: Display, frame: Modifier, showMark: Boolean, onTip: (Tip) -> Unit, onReplyNotice: ((Row) -> Unit)?) {

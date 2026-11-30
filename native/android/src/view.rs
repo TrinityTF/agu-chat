@@ -736,6 +736,10 @@ pub fn row_json(r: &Row, env: &Env) -> Value {
             o.insert("kind".into(), json!("modfeed"));
             o.insert("system".into(), json!(f.text));
         }
+        RowBody::Day(label) => {
+            o.insert("kind".into(), json!("day"));
+            o.insert("system".into(), json!(label));
+        }
         RowBody::Automod(h) => {
             let parts = build_parts_in(&h.text, &h.emotes, look, None, "");
             o.insert("kind".into(), json!("automod"));

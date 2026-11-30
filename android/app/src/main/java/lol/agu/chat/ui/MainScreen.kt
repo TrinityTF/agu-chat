@@ -789,7 +789,7 @@ private fun ChatList(vm: ChatViewModel, tab: Tab, jump: Jump?, onLongPress: (Row
             }
         }
     }
-    LaunchedEffect(stuck) { pausedAt = if (stuck) null else rows.size }
+    LaunchedEffect(stuck) { pausedAt = if (stuck) null else rows.count { it.kind != "day" } }
     var flashKey by remember { mutableStateOf<String?>(null) }
     val merged = tab.channels.size > 1
 
@@ -850,7 +850,7 @@ private fun ChatList(vm: ChatViewModel, tab: Tab, jump: Jump?, onLongPress: (Row
             if (bars > 0) HypeDetails(tab, vm.hype, setOfNotNull(hypeOpen), 0, Modifier.align(Alignment.TopCenter))
         }
         if (!stuck && !atBottom && rows.isNotEmpty()) {
-            val more = pausedAt?.let { (rows.size - it).coerceAtLeast(0) } ?: 0
+            val more = pausedAt?.let { was -> (rows.count { it.kind != "day" } - was).coerceAtLeast(0) } ?: 0
             Text(
                 "${if (searching) "Newest matches" else "More messages below"}${if (more > 0) " (${if (more > 999) "999+" else more})" else ""}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)

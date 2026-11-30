@@ -4,6 +4,7 @@ pub mod alerts;
 pub mod card_web;
 pub mod channel_modes;
 pub mod chat_text;
+pub mod days;
 pub mod highlights;
 pub mod hype_train;
 pub mod ignores;

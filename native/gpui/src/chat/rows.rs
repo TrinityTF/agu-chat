@@ -292,6 +292,8 @@ pub enum BuiltRow {
     Notice(NoticeSpec),
     Feed(FeedSpec),
     Automod(AutomodSpec),
+    /// a day separator: its label and the font size
+    Day(String, f32),
 }
 
 impl BuiltRow {
@@ -318,7 +320,7 @@ impl BuiltRow {
                 v
             }
             BuiltRow::Automod(a) => vec![a.header.clone(), a.msg.content.clone()],
-            BuiltRow::Feed(_) => vec![],
+            BuiltRow::Feed(_) | BuiltRow::Day(..) => vec![],
         }
     }
 

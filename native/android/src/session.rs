@@ -146,6 +146,7 @@ impl View {
         self.dirty = false;
         let rules = cx.rules;
         let rows = rules.shown(self.store.rows(), &mut self.ignore_cache, self.search.as_ref());
+        let rows = agu_chat_model::days::with_days(rows, agu_chat_model::pins::now_ms());
         let restyle = std::mem::take(&mut self.restyle);
         let now: Vec<(String, usize)> = rows.iter().map(|r| (r.key.clone(), Arc::as_ptr(r) as usize)).collect();
         let keys_now: HashSet<&str> = now.iter().map(|(k, _)| k.as_str()).collect();
@@ -278,7 +279,7 @@ fn notify_json(vk: &str, r: &agu_chat_model::types::Row, channel: &str) -> Value
         RowBody::YouTube(m) => m.user.name.clone(),
         RowBody::Notice(n) => n.user.name.clone(),
         RowBody::Automod(h) => h.user.name.clone(),
-        RowBody::ModFeed(_) => String::new(),
+        RowBody::ModFeed(_) | RowBody::Day(_) => String::new(),
     };
     json!({"vk": vk, "key": r.key, "sk": r.sk, "channel": channel, "user": user, "text": row_text(r), "whisper": is_whisper_key(&r.sk)})
 }
@@ -2239,7 +2240,11 @@ mod tests {
             let State { views, rules, src, defs, book, .. } = &mut st;
             let cx = Ctx { src, rules, defs: defs.clone(), book };
             let e = views.get_mut(vk).unwrap().diff(vk, &cx).expect("rows");
-            assert_eq!(e["upsert"][0]["highlight"]["color"], "#ff9f1a");
+            // the line is from 1970: its day comes first
+            assert_eq!(e["upsert"][0]["kind"], "day");
+            assert!(e["upsert"][0]["system"].as_str().unwrap().contains("19"));
+            assert!(e["upsert"][0].get("highlight").is_none());
+            assert_eq!(e["upsert"][1]["highlight"]["color"], "#ff9f1a");
         }
     }
 
@@ -2346,7 +2351,7 @@ mod tests {
         let State { views, rules, src, defs, book, .. } = &mut st;
         let cx = Ctx { src, rules, defs: defs.clone(), book };
         let e = views.get_mut("v2").unwrap().diff("v2", &cx).unwrap();
-        assert_eq!(e["upsert"].as_array().unwrap().len(), 2);
+        assert_eq!(e["upsert"].as_array().unwrap().iter().filter(|r| r["kind"] != "day").count(), 2);
     }
 
     #[test]
@@ -2362,7 +2367,7 @@ mod tests {
         let State { views, rules, src, defs, book, .. } = &mut st;
         let cx = Ctx { src, rules, defs: defs.clone(), book };
         let e = views.get_mut("v").unwrap().diff("v", &cx).unwrap();
-        let platforms: Vec<&str> = e["upsert"].as_array().unwrap().iter().map(|r| r["platform"].as_str().unwrap()).collect();
+        let platforms: Vec<&str> = e["upsert"].as_array().unwrap().iter().filter(|r| r["kind"] != "day").map(|r| r["platform"].as_str().unwrap()).collect();
         assert_eq!(platforms.len(), 2);
         assert!(platforms.contains(&"twitch") && platforms.contains(&"kick"));
     }
