@@ -337,17 +337,22 @@ pub fn listing_permalinks(listing_html: &str, limit: usize) -> Vec<String> {
     out
 }
 
-// The chat's emote list: {name: {file, subsOnly}}, scraped from the chat popup page, which embeds it as an
-// argument to the page's own RumbleChat(...) call (a JS object literal, not JSON). Cached hard: the page is
-// ~500KB and an emote set changes about never.
+// The chat's emote list: {name: {file, subsOnly}}, from service.php `emote.list` (open without a login; the chat popup
+// page it used to be read from is challenged now). An emote set changes about never.
 const EMOTE_TTL_MS: i64 = 30 * 60_000;
+/// How long a failed fetch counts.
+const EMOTE_RETRY_MS: i64 = 60_000;
 static EMOTE_CACHE: LazyLock<Mutex<HashMap<String, (Value, i64)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-static EMOTE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\{name:"([^"]+)",is_subs_only:(true|false),position:(\d+),file:"([^"]+)"\}"#).unwrap());
 
-pub fn emotes_from_html(html: &str) -> Value {
+/// `emote.list`'s answer: `data.items[]` are sets (the channel's, Rumble's own) with `emotes[]`.
+pub fn emotes_from_list(v: &Value) -> Value {
     let mut emotes = Map::new();
-    for m in EMOTE_RE.captures_iter(html) {
-        emotes.insert(m[1].to_string(), json!({"file": &m[4], "subsOnly": &m[2] == "true"}));
+    for e in v["data"]["items"].as_array().into_iter().flatten().flat_map(|i| i["emotes"].as_array().into_iter().flatten()) {
+        let (Some(name), Some(file)) = (e["name"].as_str(), e["file"].as_str()) else { continue };
+        // the channel's set comes first
+        if file.starts_with("https://") && !emotes.contains_key(name) {
+            emotes.insert(name.to_string(), json!({"file": file, "subsOnly": truthy(&e["is_subs_only"])}));
+        }
     }
     Value::Object(emotes)
 }
@@ -356,23 +361,25 @@ pub async fn fetch_rumble_emotes(chat_id: &str) -> Value {
     if chat_id.is_empty() {
         return json!({});
     }
-    if let Some((e, at)) = EMOTE_CACHE.lock().unwrap().get(chat_id) {
-        if now_ms() - at < EMOTE_TTL_MS {
+    if let Some((e, until)) = EMOTE_CACHE.lock().unwrap().get(chat_id) {
+        if now_ms() < *until {
             return e.clone();
         }
     }
     let attempt: Result<Value, String> = async {
-        let r = fetch_from_rumble(&format!("/chat/popup/{}", enc(chat_id)), FetchOpts::new(FETCH_TIMEOUT_MS).header("Accept", "text/html")).await.map_err(|e| e.message)?;
+        let r = fetch_from_rumble(&format!("/service.php?name=emote.list&chat_id={}", enc(chat_id)), FetchOpts::new(FETCH_TIMEOUT_MS).header("Accept", "application/json")).await.map_err(|e| e.message)?;
         if !r.status().is_success() {
-            return Err(format!("popup {}", r.status().as_u16()));
+            return Err(format!("emotes {}", r.status().as_u16()));
         }
-        Ok(emotes_from_html(&net::text(r).await.map_err(|e| e.message)?))
+        let v: Value = serde_json::from_str(&net::text(r).await.map_err(|e| e.message)?).map_err(|e| e.to_string())?;
+        Ok(emotes_from_list(&v))
     }
     .await;
-    // No emotes is a degradation, not a failure: shortcodes stay as text. The empty result is cached too, so a
-    // broken page doesn't get refetched on every reconnect.
+    // No emotes is a degradation, not a failure: shortcodes stay as text. A failure is cached for a moment, so it
+    // isn't refetched on every reconnect.
+    let ttl = if attempt.is_ok() { EMOTE_TTL_MS } else { EMOTE_RETRY_MS };
     let emotes = attempt.unwrap_or_else(|_| json!({}));
-    EMOTE_CACHE.lock().unwrap().insert(chat_id.to_string(), (emotes.clone(), now_ms()));
+    EMOTE_CACHE.lock().unwrap().insert(chat_id.to_string(), (emotes.clone(), now_ms() + ttl));
     emotes
 }
 
@@ -611,9 +618,18 @@ mod tests {
 
     #[test]
     fn emotes_and_rows() {
-        let html = r#"RumbleChat({emotes:[{name:":r+cooldoge:",is_subs_only:false,position:1,file:"a.png"},{name:":sub:",is_subs_only:true,position:2,file:"b.png"}]})"#;
-        assert_eq!(emotes_from_html(html), json!({":r+cooldoge:": {"file": "a.png", "subsOnly": false}, ":sub:": {"file": "b.png", "subsOnly": true}}));
-        assert_eq!(emotes_from_html("nothing"), json!({}));
+        let list = json!({"data": {"items": [
+            {"title": "Agu Emotes", "emotes": [{"name": "agu", "is_subs_only": true, "position": 0, "file": "https://c/a.png"}]},
+            {"title": "Rumble Emotes", "emotes": [
+                {"name": "r+cooldoge", "is_subs_only": false, "position": 0, "file": "https://c/b.gif"},
+                {"name": "agu", "is_subs_only": false, "file": "https://c/other.png"},
+                {"name": "bad", "file": "javascript:x"},
+                {"name": "none"},
+            ]},
+        ]}});
+        assert_eq!(emotes_from_list(&list), json!({"agu": {"file": "https://c/a.png", "subsOnly": true}, "r+cooldoge": {"file": "https://c/b.gif", "subsOnly": false}}));
+        assert_eq!(emotes_from_list(&json!({"data": {"items": []}})), json!({}));
+        assert_eq!(emotes_from_list(&json!(null)), json!({}));
 
         let mut users = HashMap::new();
         users.insert("7".to_string(), json!({"id": 7, "username": "bob", "color": "#f00", "image.1": "u.png", "badges": ["moderator"], "is_follower": true}));
