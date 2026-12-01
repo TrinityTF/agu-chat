@@ -4,17 +4,11 @@ use std::collections::HashSet;
 
 use agu_chat_core::protocol::Settings;
 
-use super::twitch::events::{kick_event_visible, notice_kind, notice_visible, ChatEventKind};
+use super::twitch::events::{kick_event_visible, notice_visible};
 use super::types::*;
 
-/// Rows after the event toggles and deleted-message hiding (announcements stay hidden, like the site's default).
+/// Rows after the event toggles and deleted-message hiding.
 pub fn visible_rows(rows: &[RowRef], rs: &Settings) -> Vec<RowRef> {
-    visible_rows_with(rows, rs, false)
-}
-
-/// `announcements`: also show a streamer's announcements (neither app does: the desktop's event toggles keep them
-/// off, and Android follows it).
-pub fn visible_rows_with(rows: &[RowRef], rs: &Settings, announcements: bool) -> Vec<RowRef> {
     let mut bombs: HashSet<String> = HashSet::new();
     for r in rows {
         if let RowBody::Notice(n) = &r.body {
@@ -30,7 +24,6 @@ pub fn visible_rows_with(rows: &[RowRef], rs: &Settings, announcements: bool) ->
         .filter(|r| match &r.body {
             RowBody::Notice(n) => {
                 n.seventv.is_some()
-                    || (announcements && notice_kind(&n.msg_id, n.source_msg_id.as_deref()) == Some(ChatEventKind::Announcements))
                     || notice_visible(&n.msg_id, n.source_msg_id.as_deref(), n.gift_id.as_deref(), &bombs)
             }
             RowBody::ModFeed(_) => rs.show_mod_actions,
@@ -55,10 +48,9 @@ mod tests {
     }
 
     #[test]
-    fn announcements_are_hidden_unless_asked_for() {
-        let rows = vec![notice("announcement"), notice("sub")];
-        let s = Settings::default();
-        assert_eq!(visible_rows(&rows, &s).len(), 1);
-        assert_eq!(visible_rows_with(&rows, &s, true).len(), 2);
+    fn announcements_show_and_events_switched_off_do_not() {
+        let rows = vec![notice("announcement"), notice("sub"), notice("bitsbadgetier")];
+        let shown: Vec<String> = visible_rows(&rows, &Settings::default()).iter().map(|r| r.key.clone()).collect();
+        assert_eq!(shown, ["announcement", "sub"]);
     }
 }

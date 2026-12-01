@@ -465,6 +465,19 @@ mod tests {
     }
 
     #[test]
+    fn announce_offers_its_colours() {
+        let none: &dyn Fn() -> Vec<String> = &Vec::new;
+        let inv = [];
+        let cx = cx_for(&inv, true, None, none);
+        let want = ["announce", "announceblue", "announcegreen", "announceorange", "announcepurple"];
+        let st = auto_for_change("/ann", 4, None, &cx).unwrap();
+        assert_eq!(names(&st.matches), want);
+        let sg = suggest("/ann", 4, &cx).unwrap();
+        assert_eq!(sg.items.iter().map(|i| i.name.trim_start_matches('/')).collect::<Vec<_>>(), want);
+        assert_eq!(commit_auto("/ann", &st, Some(&st.matches[4])), Some(("/announcepurple ".to_string(), 16)));
+    }
+
+    #[test]
     fn prefix_ranking_puts_channel_scope_first_then_alphabetical() {
         let m = rank_auto_matches(&inv(), "kap", AutoMode::Prefix);
         assert_eq!(names(&m), vec!["kapow", "Kappa", "KappaPride"]);

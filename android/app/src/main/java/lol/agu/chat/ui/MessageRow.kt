@@ -630,14 +630,21 @@ private fun NoticeRow(row: Row, d: Display, frame: Modifier, showMark: Boolean, 
         else -> EventPurple.copy(alpha = 0.12f)
     }
     val ctx = LocalContext.current
-    Column(frame.background(tint).drawBehind { drawRect(barColor, size = Size(3.dp.toPx(), size.height)) }) {
+    Column(frame.background(tint).drawBehind {
+        drawRect(barColor, size = Size(3.dp.toPx(), size.height))
+        // an announcement has its colour on both sides, as on twitch.tv
+        if (n?.announce == true) drawRect(barColor, Offset(size.width - 3.dp.toPx(), 0f), Size(3.dp.toPx(), size.height))
+    }) {
         LayoutRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (n?.icon != null) Box(Modifier.padding(top = 2.dp).size(n.iconSize.dp)) { NoticeIcon(n.icon) }
             Column(Modifier.weight(1f)) {
-                if (n?.announce == true) Text("Announcement", color = barColor.copy(alpha = 1f), fontSize = (d.bodySp * 0.75f).sp, fontWeight = FontWeight.Bold)
+                if (n?.announce == true) LayoutRow(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Box(Modifier.size(14.dp)) { NoticeIcon("megaphone", barColor) }
+                    Text(sentence.ifEmpty { "Announcement" }, color = barColor, fontSize = d.bodySp.sp, fontWeight = FontWeight.Bold)
+                }
                 val card = LocalMod.current
                 n?.head?.let { Text(it, color = parseColor(n.headColor) ?: AguColors.Text, fontSize = d.bodySp.sp, fontWeight = FontWeight.Bold, modifier = if (card != null && row.user != null) Modifier.clickable { card.openCard(row) } else Modifier) }
-                if (sentence.isNotEmpty()) {
+                if (sentence.isNotEmpty() && n?.announce != true) {
                     val b = n?.bold
                     Text(
                         buildAnnotatedString {
@@ -673,13 +680,20 @@ private fun NoticeRow(row: Row, d: Display, frame: Modifier, showMark: Boolean, 
 /** The chat line under a notice: the row itself read as a message (its own sentence is shown above). */
 private fun noticeLine(row: Row): Row = row.copy(kind = "msg", system = null, notice = null, event = null, firstMsg = false, returning = false, raider = false)
 
-/** A small icon for a notice: a star (sub), a crown (Prime), a gift, a coin (Super Chat). */
+/** A small icon for a notice: a star (sub), a crown (Prime), a gift, a megaphone (announcement), a coin (Super Chat). */
 @Composable
-private fun NoticeIcon(icon: String) {
+private fun NoticeIcon(icon: String, c: Color = AguColors.Text) {
     androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
         val w = size.width
-        val c = AguColors.Text
         when (icon) {
+            "megaphone" -> {
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.04f, w * 0.36f); lineTo(w * 0.36f, w * 0.36f); lineTo(w * 0.8f, w * 0.1f); lineTo(w * 0.8f, w * 0.82f)
+                    lineTo(w * 0.42f, w * 0.6f); lineTo(w * 0.42f, w * 0.94f); lineTo(w * 0.22f, w * 0.94f); lineTo(w * 0.22f, w * 0.58f); lineTo(w * 0.04f, w * 0.58f); close()
+                }
+                drawPath(p, c)
+                drawRect(c, Offset(w * 0.87f, w * 0.34f), Size(w * 0.1f, w * 0.24f))
+            }
             "star" -> {
                 val p = androidx.compose.ui.graphics.Path()
                 for (i in 0 until 10) {

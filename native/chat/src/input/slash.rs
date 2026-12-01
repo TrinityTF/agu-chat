@@ -25,7 +25,7 @@ const fn sc(name: &'static str, usage: &'static str, cap_key: &'static str) -> S
     SlashCommand { name, usage, cap_key: Some(cap_key) }
 }
 
-pub const SLASH_COMMANDS: [SlashCommand; 25] = [
+pub const SLASH_COMMANDS: [SlashCommand; 29] = [
     sc("ban", "<user> [reason]", "ban"),
     sc("timeout", "<user> <duration> [reason]", "ban"),
     sc("unban", "<user>", "ban"),
@@ -42,7 +42,11 @@ pub const SLASH_COMMANDS: [SlashCommand; 25] = [
     sc("subscribersoff", "turn off subscribers-only", "modes"),
     sc("uniquechat", "turn on unique (r9k)", "modes"),
     sc("uniquechatoff", "turn off unique (r9k)", "modes"),
-    sc("announce", "[blue|green|orange|purple] <text>", "announce"),
+    sc("announce", "<text>", "announce"),
+    sc("announceblue", "<text> - in blue", "announce"),
+    sc("announcegreen", "<text> - in green", "announce"),
+    sc("announceorange", "<text> - in orange", "announce"),
+    sc("announcepurple", "<text> - in purple", "announce"),
     sc("shoutout", "<user>", "shoutout"),
     sc("shield", "on|off", "shield"),
     sc("raid", "<user>", "raid"),
@@ -230,16 +234,24 @@ pub fn plan_slash(raw: &str, last_message_id: Option<&str>, pinned_id: Option<&s
         "subscribersoff" => modes(json!({"subscriber_mode": false}), "subscribers-only off"),
         "uniquechat" => modes(json!({"unique_chat_mode": true}), "unique chat on"),
         "uniquechatoff" => modes(json!({"unique_chat_mode": false}), "unique chat off"),
-        "announce" => {
+        "announce" | "announceblue" | "announcegreen" | "announceorange" | "announcepurple" => {
             let parts = split_args(rest);
-            let mut color: Option<String> = None;
+            // "/announceblue text", as on twitch.tv, or "/announce blue text"
+            let mut color: Option<String> = cmd.strip_prefix("announce").filter(|c| !c.is_empty()).map(String::from);
+            let named = color.clone();
             let mut text = rest.to_string();
             if let Some(w) = parts.first().filter(|w| ANNOUNCE_COLOR_WORDS.contains(&w.to_lowercase().as_str())) {
-                color = Some(w.to_lowercase());
-                text = parts[1..].join(" ");
+                // (a colour word after a command that already names one is part of the message)
+                if named.is_none() {
+                    color = Some(w.to_lowercase());
+                    text = parts[1..].join(" ");
+                }
             }
             let text = text.trim().to_string();
             if text.is_empty() {
+                if let Some(c) = named {
+                    return Err(format!("Usage: /announce{c} <text>"));
+                }
                 return Err("Usage: /announce [blue|green|orange|purple] <text>".into());
             }
             let text: String = text.chars().take(500).collect();
@@ -445,6 +457,9 @@ mod tests {
     fn announce_shoutout_shield_raid() {
         assert_eq!(plan("/announce green hello all").body.unwrap(), json!({"text": "hello all", "color": "green"}));
         assert_eq!(plan("/announce hello all").body.unwrap(), json!({"text": "hello all"}));
+        assert_eq!(plan("/announceblue hello  all").body.unwrap(), json!({"text": "hello  all", "color": "blue"}));
+        assert_eq!(plan("/AnnouncePurple green apples").body.unwrap(), json!({"text": "green apples", "color": "purple"}));
+        assert_eq!(err("/announceorange"), "Usage: /announceorange <text>");
         assert_eq!(err("/announce purple"), "Usage: /announce [blue|green|orange|purple] <text>");
         assert_eq!(plan("/shoutout @Bob").body.unwrap(), json!({"login": "bob"}));
         let sh = plan("/shield ON");

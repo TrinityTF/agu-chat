@@ -23,7 +23,7 @@ use super::twitch::badges::{parse_badge_list, BadgeMap, BADGE_PX, BADGE_VMARGIN}
 use super::twitch::colors::{name_color, readable_color};
 use super::twitch::cosmetics::{paint_color_at, ChatterStyle, SevenTvDefs};
 use super::twitch::emotes::*;
-use super::twitch::events::{builtin_redeem, notice_kind, ChatEventKind, DEFAULT_EVENTS};
+use super::twitch::events::{announce_color, builtin_redeem, notice_kind, ChatEventKind, DEFAULT_EVENTS};
 use super::twitch::parts::{build_kick_parts_in, build_parts, build_parts_in, split_keep_ws, split_kick, EmoteSource, KnownChatter, MsgPart};
 use super::twitch::reply_mention::drop_reply_mention;
 use super::types::*;
@@ -249,6 +249,8 @@ pub struct NoticeSpec {
     pub system: Rc<InlineContent>,
     pub text: Option<Rc<InlineContent>>,
     pub raid: bool,
+    /// an announcement: its colour (`bar`) on both sides and behind it
+    pub announce: bool,
     /// a sub / gift: its icon (and its size), drawn left of the lines
     pub icon: Option<(&'static str, f32)>,
     /// a sub / gift: the name line above the sentence, opening the user's card
@@ -1033,6 +1035,7 @@ pub fn notice_row(row: &Row, n: &Notice, ctx: &RowCtx, env: &TwitchEnv, seen: Op
     let mut icon = None;
     let mut head = None;
     let mut card = None;
+    let mut bar = None;
     match (matches!(kind, Some(ChatEventKind::Subs | ChatEventKind::Gifts)), sub_split(&n.system, &n.user)) {
         (true, Some((rest, bold))) => {
             // like 7TV: an icon, the name on its own line, then Twitch's sentence without it
@@ -1053,6 +1056,14 @@ pub fn notice_row(row: &Row, n: &Notice, ctx: &RowCtx, env: &TwitchEnv, seen: Op
                 }
             }
         }
+        _ if kind == Some(ChatEventKind::Announcements) => {
+            // like twitch.tv: a header in the announcement's colour, the sender's chat line under it
+            let color = hex(announce_color(n.param_color.as_deref().unwrap_or("")));
+            bar = Some(color);
+            sys.push(Item::Icon(IconItem { path: crate::icons::MEGAPHONE, size: base.round(), color, valign: VAlign::BottomAt(0.15 * base), margin_x: 0.0 }));
+            sys.push(Item::Gap(5.0));
+            sys.push(Item::Text(TextItem::new(if n.system.is_empty() { "Announcement".to_string() } else { n.system.clone() }, base, color).weight(FontWeight::BOLD)));
+        }
         _ => sys.push(Item::Text(TextItem::new(n.system.clone(), base, token(if raid { theme::ORANGE_200 } else { theme::TEXT })))),
     }
     let text = if n.text.is_empty() || line.is_some() {
@@ -1063,7 +1074,7 @@ pub fn notice_row(row: &Row, n: &Notice, ctx: &RowCtx, env: &TwitchEnv, seen: Op
         message_items(&mut f, &parts, size, EmoteLookup::new(env.emotes.as_deref(), None), token(theme::MUTED), false, rs.readable_colors, None);
         Some(f.finish())
     };
-    BuiltRow::Notice(NoticeSpec { system: sys.finish(), text, raid, icon, head, card, bar: None, reply: None, line })
+    BuiltRow::Notice(NoticeSpec { system: sys.finish(), text, raid, announce: bar.is_some(), icon, head, card, bar, reply: None, line })
 }
 
 /// The app's notice of a live 7TV change, one compact line: "A_g_u__ added the 7TV emote [image] PotatWind".
@@ -1096,7 +1107,7 @@ fn seventv_notice(s: &SevenTvNote, base: f32, size: SizeOpt) -> BuiltRow {
         f.text(" to ", muted);
     }
     bold(&mut f, &s.name);
-    BuiltRow::Notice(NoticeSpec { system: f.finish(), text: None, raid: false, icon: None, head: None, card: None, bar: Some(token_a(theme::SLATE_500, 0.9)), reply: None, line: None })
+    BuiltRow::Notice(NoticeSpec { system: f.finish(), text: None, raid: false, announce: false, icon: None, head: None, card: None, bar: Some(token_a(theme::SLATE_500, 0.9)), reply: None, line: None })
 }
 
 pub fn feed_row(f: &ModFeedEntry, ctx: &RowCtx) -> BuiltRow {
@@ -1426,7 +1437,7 @@ fn kick_host_row(row: &Row, m: &KickMsg, h: &KickHost, ctx: &RowCtx) -> BuiltRow
         run_text(&mut t, &h.message, token(theme::MUTED), false);
         t.finish()
     });
-    BuiltRow::Notice(NoticeSpec { system: f.finish(), text, raid: true, icon: None, head: None, card, bar: None, reply: None, line: None })
+    BuiltRow::Notice(NoticeSpec { system: f.finish(), text, raid: true, announce: false, icon: None, head: None, card, bar: None, reply: None, line: None })
 }
 
 pub fn kick_row(row: &Row, m: &KickMsg, ctx: &RowCtx, env: &CoEnv, rule: Option<&HighlightRule>, style: Option<&ChatterStyle>, defs: Option<&SevenTvDefs>) -> BuiltRow {
@@ -1625,6 +1636,7 @@ fn super_chat_row(row: &Row, m: &YouTubeMsg, p: &YouTubePaid, rs: &Settings) -> 
         system: sys.finish(),
         text,
         raid: false,
+        announce: false,
         icon: Some((crate::icons::COINS, 16.0)),
         head: Some(h.finish()),
         card: Some((row.sk.clone(), user)),
@@ -1672,6 +1684,7 @@ fn member_row(row: &Row, m: &YouTubeMsg, ctx: &RowCtx, env: &CoEnv, rule: Option
         system: sys.finish(),
         text: None,
         raid: false,
+        announce: false,
         icon: Some((crate::icons::STAR, 16.0)),
         head: Some(h.finish()),
         card: Some((row.sk.clone(), user)),

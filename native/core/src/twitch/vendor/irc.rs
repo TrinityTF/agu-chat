@@ -180,21 +180,25 @@ pub fn irc_badges(tags: &HashMap<String, String>) -> Vec<Value> {
     out
 }
 
-/// Builds a Notice from a parsed USERNOTICE line (sub/resub/raid/announcement/...). None when the line
-/// carries no system-msg.
+/// Builds a Notice from a parsed USERNOTICE line (sub/resub/raid/announcement/...). An announcement has only its
+/// message (Twitch sends it without a system-msg); anything else is None without its
+/// sentence.
 pub fn build_notice(m: &IrcLine) -> Option<Value> {
     let sys_msg = js_trim(m.tag("system-msg"));
-    if sys_msg.is_empty() {
+    let announcement = m.tag("msg-id") == "announcement" || m.tag("source-msg-id") == "announcement";
+    if sys_msg.is_empty() && !(announcement && !js_trim(&m.text).is_empty()) {
         return None;
     }
     let id = if m.tag("id").is_empty() { uuid_v4() } else { m.tag("id").to_string() };
-    let name = if m.tag("display-name").is_empty() { m.user.as_str() } else { m.tag("display-name") };
+    // the line itself comes from tmi.twitch.tv: the person is in the tags
+    let login = if m.tag("login").is_empty() { m.user.as_str() } else { m.tag("login") };
+    let name = if m.tag("display-name").is_empty() { login } else { m.tag("display-name") };
     Some(json!({
         "id": id,
         "ts": now_ms(),
         "system": sys_msg,
         "msgId": m.tag("msg-id"),
-        "user": { "id": m.tag("user-id"), "login": m.user, "name": name, "color": m.tag("color") },
+        "user": { "id": m.tag("user-id"), "login": login, "name": name, "color": m.tag("color") },
         "text": js_trim(&m.text),
         // The attached user text carries its own emote positions on USERNOTICE lines exactly like PRIVMSG's
         // `emotes` tag. "" when the message has none.
@@ -258,12 +262,26 @@ mod tests {
     }
 
     #[test]
+    fn an_announcement_is_its_message_alone() {
+        let m = parse_irc_line("@badges=broadcaster/1;color=#FF0000;display-name=Bob;emotes=25:0-4;id=a1;login=bob;msg-id=announcement;msg-param-color=PURPLE;system-msg=;user-id=7 :tmi.twitch.tv USERNOTICE #chan :Kappa live soon");
+        let n = build_notice(&m).unwrap();
+        assert_eq!((n["id"].as_str(), n["msgId"].as_str(), n["system"].as_str(), n["text"].as_str()), (Some("a1"), Some("announcement"), Some(""), Some("Kappa live soon")));
+        assert_eq!((n["paramColor"].as_str(), n["emotes"].as_str(), n["user"]["name"].as_str(), n["user"]["id"].as_str()), (Some("PURPLE"), Some("25:0-4"), Some("Bob"), Some("7")));
+        assert_eq!(n["user"]["login"], "bob");
+        // one made in a channel chat is shared with
+        let m = parse_irc_line("@msg-id=sharedchatnotice;source-msg-id=announcement;system-msg= :tmi.twitch.tv USERNOTICE #chan :hello");
+        assert_eq!(build_notice(&m).unwrap()["sourceMsgId"], "announcement");
+        assert!(build_notice(&parse_irc_line("@msg-id=announcement;system-msg= :tmi.twitch.tv USERNOTICE #chan")).is_none());
+    }
+
+    #[test]
     fn notices_need_a_system_msg() {
         let m = parse_irc_line("@msg-id=sub;system-msg=Bob\\ssubscribed;display-name=Bob :tmi.twitch.tv USERNOTICE #chan :hey");
         let n = build_notice(&m).unwrap();
         assert_eq!(n["system"], "Bob subscribed");
         assert_eq!(n["text"], "hey");
         assert!(build_notice(&parse_irc_line(":tmi.twitch.tv USERNOTICE #chan")).is_none());
+        assert!(build_notice(&parse_irc_line("@msg-id=sub;system-msg= :tmi.twitch.tv USERNOTICE #chan :hey")).is_none());
         let m = parse_irc_line("@msg-id=viewermilestone;badges=subscriber/12,premium/1;badge-info=subscriber/14;system-msg=Bob_watched;display-name=Bob :tmi.twitch.tv USERNOTICE #chan :Yo");
         let n = build_notice(&m).unwrap();
         assert_eq!((n["badges"].as_str(), n["badgeInfo"].as_str(), n["text"].as_str()), (Some("subscriber/12,premium/1"), Some("subscriber/14"), Some("Yo")));

@@ -43,6 +43,8 @@ pub fn is_own(r: &Row, accounts: &AccountsState) -> bool {
         RowBody::Kick(m) => (m.user.id.as_str(), m.user.login.as_str()),
         RowBody::YouTube(m) => (m.user.id.as_str(), ""),
         RowBody::X(m) => (m.user.id.as_str(), m.user.login.as_str()),
+        // the message sent with a sub or an announcement
+        RowBody::Notice(n) if !n.text.is_empty() => (n.user.id.as_str(), n.user.login.as_str()),
         _ => return false,
     };
     (!me.id.is_empty() && id == me.id) || (!me.login.is_empty() && login.to_lowercase() == me.login.to_lowercase())
@@ -52,6 +54,7 @@ pub fn is_own(r: &Row, accounts: &AccountsState) -> bool {
 pub fn row_mentions_me(r: &Row, me_login_lower: &str, kick_me: &[String]) -> bool {
     match &r.body {
         RowBody::Msg(m) => text_mentions_login(&m.text, me_login_lower),
+        RowBody::Notice(n) => text_mentions_login(&n.text, me_login_lower),
         RowBody::Kick(m) => kick_mentions(m, kick_me),
         _ => false,
     }
@@ -92,6 +95,7 @@ pub fn row_deleted(r: &Row) -> bool {
         RowBody::Msg(m) => m.deleted,
         RowBody::Rumble(m) => m.deleted,
         RowBody::Kick(m) => m.deleted,
+        RowBody::Notice(n) => n.deleted,
         _ => false,
     }
 }
@@ -113,6 +117,10 @@ pub fn classify(row: &Row, own: bool, hidden: bool, me_login_lower: &str, kick_m
     }
     // A whisper is addressed to the user by definition.
     if matches!(&row.body, RowBody::Msg(m) if is_whisper_key(&row.sk) || text_mentions_login(&m.text, me_login_lower)) {
+        return Some(Alert::Mention);
+    }
+    // an announcement (or a sub's message) that names you
+    if matches!(&row.body, RowBody::Notice(n) if text_mentions_login(&n.text, me_login_lower)) {
         return Some(Alert::Mention);
     }
     if matches!(&row.body, RowBody::Kick(m) if kick_mentions(m, kick_me)) {
@@ -233,6 +241,23 @@ mod tests {
 
     fn red(row: &Row, own: bool, hidden: bool, r: Option<HighlightRule>) -> bool {
         classify(row, own, hidden, "agu", &[], || r).is_some_and(|a| a.red())
+    }
+
+    #[test]
+    fn an_announcement_naming_you_is_a_mention() {
+        let of = |text: &str, deleted: bool| Row {
+            key: "twitch:x|n:a1".into(),
+            ts: 1,
+            sk: "twitch:x".into(),
+            platform: Platform::Twitch,
+            ord: 1,
+            backlog: false,
+            body: RowBody::Notice(Notice { id: "a1".into(), msg_id: "announcement".into(), text: text.into(), deleted, user: ChatUser { id: "u1".into(), login: "bob".into(), ..Default::default() }, ..Default::default() }),
+        };
+        assert!(red(&of("thanks @agu", false), false, false, None));
+        assert!(!red(&of("live soon", false), false, false, None));
+        assert!(!red(&of("thanks @agu", true), false, false, None));
+        assert!(row_mentions_me(&of("thanks @agu", false), "agu", &[]));
     }
 
     #[test]

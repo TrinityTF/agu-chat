@@ -20,7 +20,7 @@ use agu_chat_model::twitch::colors::{fallback_color, name_color, readable_color}
 use agu_chat_model::twitch::cosmetics::{decode_rgba, kick_key, ChatterStyle, SevenTvDefs, SevenTvPaint, StyleBook, Want};
 use agu_chat_model::twitch::emoji::emoji_names;
 use agu_chat_model::twitch::emotes::{provider_emote_url_at, provider_tooltip_url, seven_tv_emote, EmoteLookup, EmoteSets, SizeOpt};
-use agu_chat_model::twitch::events::{builtin_redeem, notice_id, notice_kind, ChatEventKind};
+use agu_chat_model::twitch::events::{announce_color, builtin_redeem, notice_id, notice_kind, ChatEventKind};
 use agu_chat_model::twitch::parts::{build_kick_parts_in, build_parts_in, split_keep_ws, split_kick, EmoteSource, KnownChatter, MsgPart, Overlay};
 use agu_chat_model::twitch::reply_mention::drop_reply_mention;
 use agu_chat_model::types::{ChatMsg, ChatUser, Notice, Row, RowBody, RowRef, RumbleBadgeDefs, RumbleEmotes, YouTubeMsg, YouTubePaid};
@@ -362,16 +362,6 @@ fn bits_color(amount: f64) -> &'static str {
         "#9c3ee8"
     } else {
         "#979797"
-    }
-}
-
-/// An announcement's own colour.
-fn announce_color(c: &str) -> &'static str {
-    match c.to_ascii_uppercase().as_str() {
-        "BLUE" => "#00d6d5",
-        "GREEN" => "#00db84",
-        "ORANGE" => "#ffb31a",
-        _ => "#9146ff",
     }
 }
 

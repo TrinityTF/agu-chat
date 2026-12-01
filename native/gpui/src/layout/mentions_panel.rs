@@ -31,7 +31,7 @@ fn plain_line(r: &RowRef) -> (String, String) {
         RowBody::Kick(m) => (if m.user.name.is_empty() { m.user.login.clone() } else { m.user.name.clone() }, m.text.clone()),
         RowBody::YouTube(m) => (m.user.name.clone(), m.text.clone()),
         RowBody::X(m) => (m.user.name.clone(), m.text.clone()),
-        RowBody::Notice(n) => (n.user.name.clone(), n.system.clone()),
+        RowBody::Notice(n) => (n.user.name.clone(), if n.text.is_empty() { n.system.clone() } else { n.text.clone() }),
         _ => (String::new(), String::new()),
     }
 }

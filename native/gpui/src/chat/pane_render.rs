@@ -475,7 +475,9 @@ impl ChatPane {
             let bar = n.bar.unwrap_or_else(|| gpui::rgb(NOTICE_SUB_BAR).into());
             return self.notice_frame(key, n, bar, gpui::Rgba { r: 1.0, g: 1.0, b: 1.0, a: 0.035 }.into(), body, cx);
         }
-        let (bar, bg) = if let Some(b) = n.bar {
+        let (bar, bg) = if let Some(b) = n.bar.filter(|_| n.announce) {
+            (b, b.opacity(0.1))
+        } else if let Some(b) = n.bar {
             // the app's own notices (7TV emote changes): their bar, a faint lift
             (b, gpui::Rgba { r: 1.0, g: 1.0, b: 1.0, a: 0.035 }.into())
         } else if n.raid {
@@ -497,6 +499,10 @@ impl ChatPane {
         let mut d = div().id(eid("notice-", key)).w_full().flex_none().border_l_3().border_color(bar).bg(bg).child(body);
         if let Some(line) = &n.line {
             d = d.child(self.frame_el(key, line, true, cx));
+        }
+        if n.announce {
+            // the bar on the right, inside the row's own padding
+            d = d.relative().child(div().absolute().top_0().bottom_0().right_0().w(px(3.)).bg(bar));
         }
         d.into_any_element()
     }

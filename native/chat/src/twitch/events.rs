@@ -25,7 +25,7 @@ pub const DEFAULT_EVENTS: ChatEventSettings = ChatEventSettings {
     gifts: true,
     raids: true,
     streaks: true,
-    announcements: false,
+    announcements: true,
     bits_badges: false,
     charity: false,
     combos: false,
@@ -91,6 +91,16 @@ pub fn kind_on(ev: &ChatEventSettings, k: Option<ChatEventKind>) -> bool {
         Some(Charity) => ev.charity,
         Some(Combos) => ev.combos,
         Some(SharedRewards) => ev.shared_rewards,
+    }
+}
+
+/// An announcement's own colour (its `param_color`).
+pub fn announce_color(c: &str) -> &'static str {
+    match c.to_ascii_uppercase().as_str() {
+        "BLUE" => "#00d6d5",
+        "GREEN" => "#00db84",
+        "ORANGE" => "#ffb31a",
+        _ => "#9146ff",
     }
 }
 

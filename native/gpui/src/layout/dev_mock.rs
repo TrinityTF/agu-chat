@@ -186,6 +186,8 @@ fn harness_log(platform: Platform) -> Value {
                 msg(9, &a, "waves", json!({ "action": true })),
                 json!({ "notice": true, "id": "n1", "ts": now - 30000, "system": "cooldude subscribed with Prime. They've subscribed for 12 months!", "msgId": "resub", "user": b, "text": "love the stream", "emotes": "" }),
                 json!({ "notice": true, "id": "n2", "ts": now - 29000, "system": "5 raiders from somechannel have joined!", "msgId": "raid", "user": c, "text": "" }),
+                json!({ "notice": true, "id": "n3", "ts": now - 28500, "system": "", "msgId": "announcement", "paramColor": "PURPLE", "user": a, "badges": "broadcaster/1", "text": "Kappa the next stream starts on friday at 18:00, see you all there", "emotes": "25:0-4" }),
+                json!({ "notice": true, "id": "n4", "ts": now - 28400, "system": "", "msgId": "announcement", "paramColor": "GREEN", "user": m, "badges": "moderator/1", "text": "thanks @a_g_u__", "emotes": "" }),
                 msg(53, &b, "here with the raid", json!({ "raider": true })),
                 msg(54, &m, "new here, came with the raid", json!({ "raider": true, "firstMsg": true })),
             ];
